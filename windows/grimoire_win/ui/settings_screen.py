@@ -114,10 +114,10 @@ class SettingsScreen(QWidget):
         card = self.section("Livres")
         self.books_size = w.label("")
         card.body.addWidget(self.books_size)
-        card.body.addWidget(w.label("Fichiers EPUB gardés sur cet ordinateur seulement. Ta lecture est synchronisée, et un livre se "
-                                    "retélécharge depuis sa page. Les infos (couverture, auteurs, résumé) viennent d'Open Library et "
-                                    "de la BnF, d'après l'ISBN.", "hint"))
-        card.body.addWidget(w.button("Supprimer les fichiers", "outlined", self._delete_books), 0, Qt.AlignmentFlag.AlignLeft)
+        card.body.addWidget(w.label("Rangés dans le dossier Grimoire (books), au nom de chaque livre, et synchronisés avec tes autres "
+                                    "appareils comme ta lecture ; le lien de téléchargement est gardé aussi. Les infos (couverture, "
+                                    "auteurs, résumé) viennent d'Open Library et de la BnF, d'après l'ISBN : un livre non reconnu se "
+                                    "retrouve en saisissant son ISBN sur sa page.", "hint"))
 
         card = self.section("Recherche web")
         card.body.addWidget(w.label("Des sites où chercher un livre depuis Recherche ou depuis la page d'un livre. Ils s'ouvrent dans "
@@ -171,13 +171,6 @@ class SettingsScreen(QWidget):
     def _delete_downloads(self) -> None:
         if QMessageBox.question(self, "Supprimer tous les téléchargements ?", "Tes lectures sont gardées.") == QMessageBox.StandardButton.Yes:
             self.app.downloads.delete_all()
-            self._refresh_dynamic()
-
-    def _delete_books(self) -> None:
-        if QMessageBox.question(self, "Supprimer les fichiers des livres ?",
-                                "Les livres restent dans ta bibliothèque avec ta lecture.") == QMessageBox.StandardButton.Yes:
-            self.app.books.delete_all()
-            self.app.books_changed.emit()
             self._refresh_dynamic()
 
     def _edit_search(self, index: int | None, search: WebSearch) -> None:

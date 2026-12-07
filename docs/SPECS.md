@@ -144,7 +144,13 @@ nothing and fails. The app updates itself from that release (suite kit).
 
 - **Getting a file in**: "Ouvrir avec Grimoire" on an EPUB (file manager, browser download), an
   EPUB or a link to one shared to Grimoire, an https link ending in `.epub`, or « + » on the home
-  screen. The file is copied to private storage (`books/<id>.epub`), never synced.
+  screen. The file is written to the synced folder, `books/<Titre - Auteur>.epub` (characters
+  Windows refuses removed, " (2)" for a name taken), through a `.import.synctmp-<uuid>` temporary;
+  its name goes to the library item (`file`). Books of older versions are `books/<id>.epub`; files
+  they kept in private storage are moved to the folder on start. A file opened from outside the
+  folder asks "Déplacer" (the original is deleted once the copy is safe; on Android when the app
+  that gave it allows it) or "Copier"; one already in the folder keeps its name. A download keeps
+  `link` and `page` as well.
 - **Identity**: the book id is `isbn-<ISBN-13>` from the file's identifiers (declared ISBNs, other
   identifiers holding one, then `dc:source`, often the print edition); ISBN-10s are converted.
   Without ISBN: `id-<hash of the package identifier>`. On import, a library book sharing any ISBN
@@ -160,8 +166,12 @@ nothing and fails. The app updates itself from that release (suite kit).
 - **Progress**: in `progress.json` under `files:<id>`: `last.chapter` = spine index, `last.page` =
   position in it in thousandths, `last.pages` = spine length; `read` holds `book` once finished
   (automatically at the end, or by hand).
-- **Missing file**: a book in the library whose file is not on this phone shows "fichier absent",
-  its ISBN(s) to copy, and "Choisir le fichier".
+- **Typed ISBN**: when the catalogues know nothing (or the wrong book), the ISBN can be typed on
+  the book's page, at any time: kept in the library item (`isbn`, synced), it is then the only ISBN
+  looked up (no title search); blank goes back to the file's. The book keeps its id and progress.
+- **Missing file**: a book in the library whose file is not in the folder (not synced yet, or
+  never added) shows "fichier absent", its ISBN(s) to copy, its link and page, and "Choisir le
+  fichier".
 - **Reader**: WebView fed from the zip (no network), text size and page colours forced (Auto,
   Clair, Sombre, Papier, apart from the app's theme), "Pages" (CSS columns sized in pixels, swipe
   or side taps) or "Défilement", table of contents, previous/next part.

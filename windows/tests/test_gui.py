@@ -67,3 +67,38 @@ def test_marks_reach_the_file(window):
     window.app.store.update(ops.mark_read("poseidon-scans:solo", ["2"]))
     saved = json.loads((window.app.store.root / "progress.json").read_text())
     assert "2" in saved["series"]["poseidon-scans:solo"]["read"]
+
+
+def _wait(qapp, condition, seconds=5.0):
+    end = time.time() + seconds
+    while not condition() and time.time() < end:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert condition()
+
+
+def test_an_opened_book_moves_into_the_folder(qapp, window, tmp_path):
+    from tests.test_books import CONTAINER, NAV, OPF3, make_epub
+    outside = tmp_path / "Téléchargements"
+    outside.mkdir()
+    epub = make_epub(outside, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": OPF3, "OEBPS/nav.xhtml": NAV,
+                               "OEBPS/Text/chap 1.xhtml": "<html/>", "OEBPS/Text/chap2.xhtml": "<html/>"})
+    window.ctrl.import_book(epub, move=True)
+    item = lambda: window.app.data.item("files:isbn-9782070612758")  # noqa: E731
+    _wait(qapp, lambda: item() is not None and item().file is not None)
+    assert not epub.exists()
+    assert (window.app.store.root / "books" / item().file).exists()
+    assert "isbn-9782070612758" in window.app.books.present()
+    saved = json.loads((window.app.store.root / "library.json").read_text())
+    assert any(i.get("file") == item().file for i in saved["items"])
+
+
+def test_a_typed_isbn_is_kept_and_checked(window):
+    window.show_book("isbn-9782070612758")
+    assert not window.ctrl.set_book_isbn("isbn-9782070612758", "123")
+    assert window.ctrl.set_book_isbn("isbn-9782070612758", "0-306-40615-2")
+    assert window.app.data.item("files:isbn-9782070612758").isbn == "9780306406157"
+    window.stack.currentWidget().render()
+    assert window.ctrl.set_book_isbn("isbn-9782070612758", " ")
+    assert window.app.data.item("files:isbn-9782070612758").isbn is None
+    window.back()

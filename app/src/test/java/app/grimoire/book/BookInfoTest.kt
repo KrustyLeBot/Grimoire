@@ -78,4 +78,12 @@ class BookInfoTest {
         assertEquals("9782070612758", Books.isbnOf("isbn-9782070612758"))
         assertNull(Books.isbnOf("id-abc"))
     }
+
+    @Test
+    fun fileNames() {
+        assertEquals("Le Petit Prince - Antoine de Saint-Exupéry", Books.baseName("Le Petit Prince", listOf("Antoine de Saint-Exupéry", "X")))
+        assertEquals("Tome 1 Le début - A. B", Books.baseName(" Tome 1 : Le début? ", listOf("A. B.")))
+        assertEquals("Livre", Books.baseName("  ", emptyList()))
+        assertEquals(120, Books.baseName("x".repeat(300), emptyList()).length)
+    }
 }

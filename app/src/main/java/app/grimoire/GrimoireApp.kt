@@ -22,6 +22,9 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -33,7 +36,7 @@ class GrimoireApp : Application(), SingletonImageLoader.Factory {
     val sources by lazy { Sources(store, http) }
     val updater by lazy { SuiteUpdater(this, "KrustyLeBot/Grimoire", "$packageName.fileprovider") }
     val settings by lazy { Settings(this) }
-    val books by lazy { Books(this, http) }
+    val books by lazy { Books(this, http, store) }
     val lookup by lazy { BookLookup(http) }
 
     /** Work that outlives a screen (marking a chapter read when leaving the reader, say). */
@@ -45,6 +48,8 @@ class GrimoireApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         store.load()
+        // A book's file shows as present once the library knows its name.
+        scope.launch { store.data.map { it.library }.distinctUntilChanged().collect { books.rescan() } }
         val cm = getSystemService(ConnectivityManager::class.java)
         _online.value = cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {

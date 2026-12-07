@@ -16,7 +16,7 @@ from .model import AppData, SourceConfig
 from .ops import Op
 
 SOURCES, LIBRARY, PROGRESS = "sources.json", "library.json", "progress.json"
-SYNCIGNORE_TEXT = "# Read by Synchrotron: downloads and caches live in the app's private storage, nothing to exclude here.\n"
+SYNCIGNORE_TEXT = "# Read by Synchrotron: books/ holds the EPUB files; downloads and caches live in the app's private storage.\n"
 
 
 class Store:

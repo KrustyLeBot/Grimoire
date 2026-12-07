@@ -20,6 +20,10 @@ data class LibraryItem(
     val link: String? = null,
     /** …and the page it was downloaded from, for when the link expires (captcha, rotating links). */
     val page: String? = null,
+    /** A book's file name in the synced `books` folder (older books: `<id>.epub`). */
+    val file: String? = null,
+    /** The ISBN typed by the user: the lookup uses it instead of the file's. */
+    val isbn: String? = null,
 ) {
     val key get() = seriesKey(source, slug)
 }

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -32,13 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import app.grimoire.MainViewModel
-import app.grimoire.source.Http
 import app.grimoire.suite.SuiteBanner
 import app.grimoire.suite.SuiteTopBar
 import app.grimoire.suite.Tone
 
 /**
- * A website inside Grimoire (a configured web search, a book's download page). A file the site
+ * A website inside Grimoire (a configured web search, a book's download page); the windows it opens
+ * (a login popup) show above it. A file the site
  * offers is downloaded by Grimoire itself, with the site's cookies, straight into the library;
  * the link and the page it came from are kept with the book to fetch it again later.
  */
@@ -51,6 +50,30 @@ fun WebScreen(vm: MainViewModel, url: String, name: String) {
     var progress by remember { mutableFloatStateOf(0f) }
     var current by remember { mutableStateOf(url) }
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush() } }
+
+    /** Downloads in the page and in its popups: a file the site offers goes to the library. */
+    fun catchDownloads(web: WebView, onPage: (String) -> Unit = {}) {
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                onPage(url)
+            }
+
+            /** A direct link to an .epub is downloaded rather than shown. */
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val u = request.url
+                if (u.scheme != "http" && u.scheme != "https") return true
+                if (u.path.orEmpty().lowercase().endsWith(".epub")) {
+                    vm.downloadBook(u.toString(), mapOf("Referer" to current), page = current)
+                    return true
+                }
+                return false
+            }
+        }
+        web.setDownloadListener { link, _, _, _, _ ->
+            if (link.startsWith("http")) vm.downloadBook(link, mapOf("Referer" to current), page = current)
+            else vm.show("Ce site fabrique le fichier dans la page : ouvre-le dans le navigateur, puis le fichier avec Grimoire")
+        }
+    }
     BackHandler { if (view?.canGoBack() == true) view?.goBack() else vm.back() }
 
     Scaffold(topBar = {
@@ -69,27 +92,9 @@ fun WebScreen(vm: MainViewModel, url: String, name: String) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.userAgentString = Http.USER_AGENT
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                current = url
-                            }
-
-                            /** A direct link to an .epub is downloaded rather than shown. */
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                val u = request.url
-                                if (u.scheme != "http" && u.scheme != "https") return true
-                                if (u.path.orEmpty().lowercase().endsWith(".epub")) {
-                                    vm.downloadBook(u.toString(), mapOf("Referer" to current), page = current)
-                                    return true
-                                }
-                                return false
-                            }
-                        }
-                        webChromeClient = object : WebChromeClient() {
+                        siteSettings()
+                        catchDownloads(this) { current = it }
+                        webChromeClient = object : PopupChromeClient({ catchDownloads(it) }) {
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 progress = newProgress / 100f
                             }
@@ -97,10 +102,6 @@ fun WebScreen(vm: MainViewModel, url: String, name: String) {
                             override fun onReceivedTitle(view: WebView, t: String?) {
                                 if (!t.isNullOrBlank()) title = t
                             }
-                        }
-                        setDownloadListener { link, _, _, _, _ ->
-                            if (link.startsWith("http")) vm.downloadBook(link, mapOf("Referer" to current), page = current)
-                            else vm.show("Ce site fabrique le fichier dans la page : ouvre-le dans le navigateur, puis le fichier avec Grimoire")
                         }
                         loadUrl(url)
                         view = this

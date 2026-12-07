@@ -12,13 +12,26 @@ object Ops {
         else d.copy(library = d.library + LibraryItem(source, details.slug, details.title, details.cover, details.kind, now))
     }
 
-    /** A book from a file; an existing entry gets the ISBNs it lacked. */
+    /** A book from a file; an existing entry gets the ISBNs it lacked and the new file's name. */
     fun addBook(item: LibraryItem): (AppData) -> AppData = { d ->
         val existing = d.library.firstOrNull { it.key == item.key }
         if (existing == null) d.copy(library = d.library + item)
         else d.copy(library = d.library.map {
-            if (it.key == item.key) it.copy(isbns = (it.isbns + item.isbns).distinct(), link = item.link ?: it.link, page = item.page ?: it.page) else it
+            if (it.key == item.key) it.copy(
+                isbns = (it.isbns + item.isbns).distinct(), link = item.link ?: it.link, page = item.page ?: it.page,
+                file = item.file ?: it.file,
+            ) else it
         })
+    }
+
+    /** Books whose file got a name in the synced folder (files of older versions moved there). */
+    fun bookFiles(names: Map<String, String>): (AppData) -> AppData = { d ->
+        d.copy(library = d.library.map { i -> names[i.slug]?.takeIf { i.source == "files" }?.let { i.copy(file = it) } ?: i })
+    }
+
+    /** The ISBN the user typed for a book (null: back to the file's). */
+    fun bookIsbn(key: String, isbn: String?): (AppData) -> AppData = { d ->
+        d.copy(library = d.library.map { if (it.key == key) it.copy(isbn = isbn) else it })
     }
 
     /** What the online lookup found: title and cover shown on every phone. */

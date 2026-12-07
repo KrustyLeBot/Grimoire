@@ -39,9 +39,22 @@ class App(QObject):
         self.cache = SeriesCache(private / "series")
         self.images = Images(private, self.http)
         self.downloads = Downloads(private, self.sources)
-        self.books = Books(private)
+        self.books = Books(self.store, private)
         self.lookup = Lookup(self.http)
         self.store.load()
+        self.migrate_books()
+
+    def migrate_books(self) -> None:
+        """EPUBs kept by older versions in the app's own folder go to the synced folder (once)."""
+        if self.store.error is not None:
+            return
+        try:
+            moved = self.books.migrate()
+        except OSError:
+            return  # tried again at next start
+        if moved:
+            from .core import ops
+            self.store.update(ops.book_files(moved))
 
     @property
     def data(self):

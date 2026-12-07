@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         self.watch_timer.timeout.connect(self._disk_changed)
         self.watcher.directoryChanged.connect(lambda _: self.watch_timer.start())
         self.watcher.fileChanged.connect(lambda _: self.watch_timer.start())
+        self._present: set[str] | None = None  # books whose file is in the folder, to notice one arriving
         self._watch()
         # Over the server's SMB share Windows does not always report changes: also look every 30 s and
         # whenever the window comes back to the front (cheap: re-reads three small files).
@@ -160,15 +161,42 @@ class MainWindow(QMainWindow):
     def pick_book(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Ajouter un livre", str(Path.home()), EPUB_FILTER)
         if path:
-            self.ctrl.import_book(path)
+            self.import_files([Path(path)])
 
     def open_paths(self, paths: list[str]) -> None:
         """EPUBs opened with Grimoire (Explorer's "Ouvrir avec", a second launch) or dropped on the window."""
+        files = []
         for p in paths:
             if p.lower().startswith(("http://", "https://")):
                 self.ctrl.download_book(p)
             elif Path(p).is_file():
-                self.ctrl.import_book(p)
+                files.append(Path(p))
+        if files:
+            self.import_files(files)
+
+    def import_files(self, files: list[Path]) -> None:
+        """Files from outside the Grimoire folder are moved there (renamed after the book, synced with the
+        other devices), or only copied: the user chooses."""
+        inside = [f for f in files if self.app.books.in_folder(f)]
+        outside = [f for f in files if f not in inside]
+        for f in inside:
+            self.ctrl.import_book(f)
+        if not outside:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Ranger dans Grimoire")
+        box.setText("Ranger ce livre dans Grimoire ?" if len(outside) == 1 else f"Ranger ces {len(outside)} livres dans Grimoire ?")
+        box.setInformativeText("Le livre est enregistré dans le dossier Grimoire (books), renommé d'après son titre, et synchronisé "
+                               "avec tes autres appareils. « Déplacer » supprime ensuite le fichier d'origine ; « Copier » le laisse "
+                               "où il est.")
+        move = box.addButton("Déplacer", QMessageBox.ButtonRole.AcceptRole)
+        copy = box.addButton("Copier", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("Annuler", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(move)
+        box.exec()
+        if box.clickedButton() in (move, copy):
+            for f in outside:
+                self.ctrl.import_book(f, move=box.clickedButton() is move)
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
@@ -199,6 +227,8 @@ class MainWindow(QMainWindow):
             files = [str(root / n) for n in ("sources.json", "library.json", "progress.json") if (root / n).exists()]
             if files:
                 self.watcher.addPaths(files)
+            if (root / "books").is_dir():
+                self.watcher.addPath(str(root / "books"))
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
@@ -209,6 +239,10 @@ class MainWindow(QMainWindow):
         self._watch()  # a file replaced by a rename is no longer watched
         if self.app.store.differs_on_disk():
             self.app.store.load()
+        present = self.app.books.present()
+        if present != self._present:
+            self._present = present
+            self.app.books_changed.emit()  # an EPUB brought by another device
 
     # ---- look ----
 

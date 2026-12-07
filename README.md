@@ -19,10 +19,16 @@ same self-update, same Proton Drive sync through Synchrotron.
 - Manual marking: one chapter, a selection, everything up to a chapter, or the whole series.
 - Offline downloads (Wi-Fi only by default), stored in the app's private storage: never synced.
 - **Books (EPUB)**: open an EPUB from a file manager, a browser download or a shared link, or
-  with « + ». The book is identified by its ISBN; title, authors, summary, language and cover
-  come from the BnF catalogue and Open Library rather than from the file. Reader in pages or scroll, light / dark / paper colours,
-  table of contents, text size; position and "read" are synced, the file is not: another phone
-  shows the book with its ISBN until its EPUB is opened there too.
+  with « + ». The file goes to `Documents/Grimoire/books`, named after the book ("Titre -
+  Auteur.epub"), and is synced with the library; a file opened from elsewhere can be moved there
+  (the original is deleted) or copied. A downloaded book also keeps its link and page. The book is
+  identified by its ISBN; title, authors, summary, language and cover come from the BnF catalogue
+  and Open Library rather than from the file. When they do not find it (or find another book),
+  the ISBN can be typed on the book's page at any time, and every device then uses it. Reader in
+  pages or scroll, light / dark / paper colours, table of contents, text size; position and "read"
+  are synced.
+- **In-app browser** (web searches, download pages, logins): windows a site opens (a login with
+  Google, a "connect" popup) open above the page and close when the site is done.
 
 ## Data
 
@@ -33,13 +39,14 @@ same self-update, same Proton Drive sync through Synchrotron.
 | `sources.json` | configured sources (type, name, address, options) |
 | `library.json` | series in the library |
 | `progress.json` | per series or book: chapters read, last position, reader mode |
+| `books/` | the EPUB files, one per book, named after it |
 | `.syncignore` | created by the app; keeps temporary files out of the sync |
 
 Every write is atomic; an unreadable file is reported and never overwritten. While Synchrotron
 syncs (on each opening), changes wait in memory and are applied on top of what it brought.
 
-Private (never synced): series cache, downloaded chapters, EPUB files and their online
-descriptions, image cache, site cookies.
+Private (never synced): series cache, downloaded chapters, online descriptions of books and
+their extracted covers, image cache, site cookies.
 
 ## Sources
 
@@ -53,9 +60,10 @@ the source's settings. Protocol details: [docs/SPECS.md](docs/SPECS.md).
 `windows/`: the same app for the computer (Python, PySide6 with Qt WebEngine, one `Grimoire.exe`),
 with the same features and the same files. Pick the Grimoire folder that the Proton Drive client
 syncs (`Documents/Grimoire` on the phone): library, progress, sources and web searches are shared;
-the file is re-read whenever Proton brings another device's version. Downloads, EPUB files and
-caches stay in `%LOCALAPPDATA%\Grimoire`. EPUBs open with "Ouvrir avec", by drag and drop or with
-« + »; a second launch hands its file to the open window. Self-update from the same `latest`
+the file is re-read whenever Proton brings another device's version, and EPUBs are in its `books`
+folder. Downloads and caches stay in `%LOCALAPPDATA%\Grimoire`. EPUBs open with "Ouvrir avec", by
+drag and drop or with « + » (moved or copied into the folder); a second launch hands its file to the
+open window. Self-update from the same `latest`
 release (the `.exe` asset). Tests: `cd windows && python -m pytest tests -q`.
 
 ## Build & release

@@ -30,6 +30,9 @@ class Store(private val context: Context) {
 
     private val dir: File get() = (if (hasStorageAccess()) publicDir else privateDir).also { it.mkdirs() }
 
+    /** The folder the synced files are in (the private one until storage access is granted). */
+    val folder: File get() = dir
+
     private val _data = MutableStateFlow(AppData())
     val data: StateFlow<AppData> = _data
 
@@ -118,7 +121,7 @@ class Store(private val context: Context) {
 
     private fun ensureSyncIgnore() {
         val f = File(dir, ".syncignore")
-        if (!f.exists()) AtomicFiles.write(f, "# Read by Synchrotron: downloads and caches live in the app's private storage, nothing to exclude here.\n")
+        if (!f.exists()) AtomicFiles.write(f, "# Read by Synchrotron: books/ holds the EPUB files; downloads and caches live in the app's private storage.\n")
     }
 
     /** Once access is granted, the private files move to the folder; a file already there wins. */
@@ -127,8 +130,9 @@ class Store(private val context: Context) {
         publicDir.mkdirs()
         privateDir.listFiles()?.forEach { f ->
             val target = File(publicDir, f.name)
-            if (!target.exists()) f.copyTo(target)
-            f.delete()
+            if (f.isDirectory) f.copyRecursively(target, overwrite = false) { _, e -> if (e is FileAlreadyExistsException) OnErrorAction.SKIP else throw e }
+            else if (!target.exists()) f.copyTo(target)
+            f.deleteRecursively()
         }
         privateDir.delete()
     }

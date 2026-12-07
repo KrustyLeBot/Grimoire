@@ -60,6 +60,10 @@ def encode_library(items: tuple[LibraryItem, ...]) -> str:
             o["link"] = i.link
         if i.page:
             o["page"] = i.page
+        if i.file:
+            o["file"] = i.file
+        if i.isbn:
+            o["isbn"] = i.isbn
         out.append(o)
     return _dump({"items": out})
 
@@ -67,7 +71,8 @@ def encode_library(items: tuple[LibraryItem, ...]) -> str:
 def decode_library(text: str) -> tuple[LibraryItem, ...]:
     return tuple(
         LibraryItem(o["source"], o["slug"], o.get("title", ""), o.get("cover") or None, Kind.of(o.get("kind")),
-                    int(o.get("added") or 0), tuple(o.get("isbns") or ()), o.get("link") or None, o.get("page") or None)
+                    int(o.get("added") or 0), tuple(o.get("isbns") or ()), o.get("link") or None, o.get("page") or None,
+                    o.get("file") or None, o.get("isbn") or None)
         for o in _root(text).get("items") or []
     )
 

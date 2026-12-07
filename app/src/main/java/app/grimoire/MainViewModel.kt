@@ -12,6 +12,7 @@ import app.grimoire.book.BookInfo
 import app.grimoire.book.Books
 import app.grimoire.book.Epub
 import app.grimoire.book.Imported
+import app.grimoire.book.Isbn
 import app.grimoire.data.LibraryItem
 import app.grimoire.data.WebSearch
 import app.grimoire.data.Ops
@@ -59,6 +60,7 @@ data class SeriesView(val details: SeriesDetails? = null, val loading: Boolean =
 
 private const val LIBRARY_CHECK_MS = 6 * 3_600_000L
 private const val LOOKING = "…"
+private const val UNKNOWN_BOOK = "Livre inconnu des catalogues en ligne"
 
 /** What the lookup takes from the file: what to search with, and the publisher's summary. */
 private data class FileMeta(val title: String, val authors: List<String>, val language: String?, val description: String?)
@@ -110,6 +112,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             storageOk = access
             store.load() // moves the private files into the folder
         }
+        app.books.rescan() // an EPUB may have come in while Grimoire was away
         syncOnOpen()
         updates.checkOnOpen()
         if (System.currentTimeMillis() - app.settings.libraryCheckedAt > LIBRARY_CHECK_MS) refreshLibrary()
@@ -132,6 +135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     store.setSyncing(false)
                     syncing = false
                     store.load()
+                    app.books.rescan()
                     if (state.changes > 0) show("Bibliothèque synchronisée")
                 }
                 is SyncState.Failed, SyncState.TimedOut, is SyncState.Skipped -> {
@@ -264,7 +268,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         item.source == Books.SOURCE && (Books.isbnOf(item.slug) in isbns || item.isbns.any { it in isbns })
     }?.slug
 
-    fun importBook(uri: Uri) = addBook { app.books.import(uri, ::knownBook) }
+    /** A file opened from outside the folder, waiting for the user to choose: moved into Grimoire, or copied. */
+    var pendingImport by mutableStateOf<Uri?>(null)
+        private set
+
+    /** An EPUB opened from a file manager, a picker or another app. */
+    fun openBookFile(uri: Uri) {
+        if (app.books.isInFolder(uri)) importBook(uri, moveOriginal = false) else pendingImport = uri
+    }
+
+    fun answerImport(move: Boolean?) {
+        val uri = pendingImport ?: return
+        pendingImport = null
+        if (move != null) importBook(uri, move)
+    }
+
+    /** Copies the file into the synced folder; [moveOriginal] then deletes the one it came from. */
+    private fun importBook(uri: Uri, moveOriginal: Boolean) = addBook {
+        val b = app.books.import(uri, ::knownBook)
+        if (moveOriginal && !app.books.deleteOriginal(uri, b)) b.copy(originalLeft = true) else b
+    }
+
+    /** Files kept by older versions in the app's storage go to the synced folder (once). */
+    private fun migrateBooks() {
+        viewModelScope.launch {
+            val moved = withContext(Dispatchers.IO) { runCatching { app.books.migrate() }.getOrDefault(emptyMap()) }
+            if (moved.isNotEmpty()) store.update(op = Ops.bookFiles(moved))
+            app.books.rescan()
+        }
+    }
+
+    init {
+        migrateBooks()
+    }
 
     /** [page]: the web page the download was started from, saved to come back to it. */
     fun downloadBook(url: String, headers: Map<String, String> = emptyMap(), page: String? = null) =
@@ -275,8 +311,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val b = load()
-                store.update(op = Ops.addBook(LibraryItem(Books.SOURCE, b.id, b.title, null, Kind.NOVEL, System.currentTimeMillis(), b.isbns, b.link, b.page)))
-                show(if (b.replaced) "Fichier de « ${b.title} » remplacé" else "« ${b.title} » ajouté à la bibliothèque")
+                store.update(op = Ops.addBook(LibraryItem(Books.SOURCE, b.id, b.title, null, Kind.NOVEL, System.currentTimeMillis(), b.isbns, b.link, b.page, b.file)))
+                app.books.rescan()
+                show(
+                    when {
+                        b.originalLeft -> "« ${b.title} » rangé dans Grimoire ; le fichier d'origine n'a pas pu être supprimé"
+                        b.replaced -> "Fichier de « ${b.title} » remplacé"
+                        else -> "« ${b.title} » ajouté à la bibliothèque"
+                    },
+                )
                 open(Screen.Book(b.id))
                 describeBook(b.id, force = true)
             } catch (e: CancellationException) {
@@ -299,15 +342,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if ((!force && bookInfo(id) != null) || bookLookup[id] == LOOKING || !app.online.value) return
         val key = seriesKey(Books.SOURCE, id)
         bookLookup[id] = LOOKING
-        viewModelScope.launch {
+        lookups[id] = viewModelScope.launch {
             bookLookup[id] = try {
                 val item = data.value.library.firstOrNull { it.key == key }
                 val file = app.books.file(id)
-                val meta = if (file.exists()) withContext(Dispatchers.IO) { Epub(file).use { FileMeta(it.title, it.authors, it.language, it.description) } } else null
-                val isbns = (listOfNotNull(Books.isbnOf(id)) + item?.isbns.orEmpty()).distinct()
-                val info = app.lookup.find(isbns, meta?.title ?: item?.title.orEmpty(), meta?.authors.orEmpty(), meta?.language, meta?.description)
+                val meta = if (file.exists()) withContext(Dispatchers.IO) {
+                    Epub(file).use {
+                        app.books.ensureCover(id, it)
+                        FileMeta(it.title, it.authors, it.language, it.description)
+                    }
+                } else null
+                val forced = item?.isbn
+                // An ISBN typed by the user is the only one tried: the file's are the ones that failed.
+                val isbns = forced?.let(::listOf) ?: (listOfNotNull(Books.isbnOf(id)) + item?.isbns.orEmpty()).distinct()
+                val title = if (forced != null) "" else meta?.title ?: item?.title.orEmpty()
+                val info = app.lookup.find(isbns, title, meta?.authors.orEmpty(), meta?.language, meta?.description)
                 if (info == null) {
-                    "Livre inconnu des catalogues en ligne"
+                    if (forced != null) "Aucun livre trouvé pour l'ISBN $forced" else UNKNOWN_BOOK
                 } else {
                     app.books.saveInfo(id, info)
                     bookInfo[id] = info
@@ -322,7 +373,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Running lookups: a newly typed ISBN replaces the one in progress. */
+    private val lookups = mutableMapOf<String, Job>()
+
     fun deleteBookFile(id: String) = app.books.delete(id)
+
+    /**
+     * The ISBN the user typed, when the catalogues did not find the book (or found another one):
+     * kept in the library, so every device uses it. Blank goes back to the file's ISBNs.
+     */
+    fun setBookIsbn(id: String, raw: String): Boolean {
+        val isbn = if (raw.isBlank()) null else Isbn.normalize(raw) ?: return false
+        store.update(op = Ops.bookIsbn(seriesKey(Books.SOURCE, id), isbn))
+        lookups.remove(id)?.cancel()
+        app.books.forgetInfo(id)
+        bookInfo.remove(id)
+        bookLookup.remove(id)
+        describeBook(id, force = true)
+        return true
+    }
 
     // ---- web searches ----
 

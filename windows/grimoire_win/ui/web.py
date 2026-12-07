@@ -1,13 +1,15 @@
 """A website inside Grimoire: a configured web search, a book's download page, a source's login.
 One persistent profile: logins survive restarts, and its cookies feed the app's HTTP client (an
-anti-bot page or a premium login passed here works for the sources too). A file the site offers is
-downloaded by the web engine itself (with the site's session), then imported with its link and page."""
+anti-bot page or a premium login passed here works for the sources too). The windows a site opens (a
+login with Google or Apple, a "connect" button, a link for a new tab) open as windows of their own, in
+the same profile, and close when the site closes them. A file the site offers is downloaded by the web
+engine itself (with the site's session), then imported with its link and page."""
 from __future__ import annotations
 
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -33,6 +35,17 @@ def profile(app) -> QWebEngineProfile:
     return _profile
 
 
+class _Page(QWebEnginePage):
+    """A page whose new windows are allowed: each opens in a popup window (see WebScreen.popup)."""
+
+    def __init__(self, prof: QWebEngineProfile, parent, screen: "WebScreen"):
+        super().__init__(prof, parent)
+        self.screen = screen
+
+    def createWindow(self, kind):  # noqa: N802 - Qt's name
+        return self.screen.popup(kind)
+
+
 class WebScreen(QWidget):
     def __init__(self, window, url: str, title: str):
         super().__init__()
@@ -49,13 +62,34 @@ class WebScreen(QWidget):
         self.progress.setFixedHeight(3)
         root.addWidget(self.progress)
         self.view = QWebEngineView()
-        self.view.setPage(QWebEnginePage(profile(self.app), self.view))
+        self.view.setPage(_Page(profile(self.app), self.view, self))
         self.view.titleChanged.connect(lambda t: self.bar.title.setText(t or title))
         self.view.loadProgress.connect(lambda p: (self.progress.setValue(p), self.progress.setVisible(p < 100)))
         root.addWidget(self.view, 1)
         self._downloads = []
+        self._popups: list[QWebEngineView] = []
         profile(self.app).downloadRequested.connect(self._download)
         self.view.setUrl(QUrl(url))
+
+    def popup(self, kind) -> QWebEnginePage:
+        """A window the site opened: it keeps its link to the page (window.opener), so a login popup can
+        hand its result back, then close itself."""
+        view = QWebEngineView()
+        view.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        view.setWindowFlag(Qt.WindowType.Window)
+        view.setWindowIcon(self.window.windowIcon())
+        page = _Page(profile(self.app), view, self)
+        view.setPage(page)
+        page.windowCloseRequested.connect(view.close)
+        view.titleChanged.connect(lambda t: view.setWindowTitle(t or "Grimoire"))
+        if kind == QWebEnginePage.WebWindowType.WebDialog:
+            view.resize(520, 720)
+        else:
+            view.resize(1000, 760)
+        self._popups.append(view)
+        view.destroyed.connect(lambda *_: self._popups.remove(view) if view in self._popups else None)
+        view.show()
+        return page
 
     def _download(self, d: QWebEngineDownloadRequest) -> None:
         if not self.isVisible():
@@ -82,6 +116,8 @@ class WebScreen(QWidget):
         d.accept()
 
     def closing(self) -> None:
+        for view in list(self._popups):
+            view.close()
         try:
             profile(self.app).downloadRequested.disconnect(self._download)
         except (RuntimeError, TypeError):

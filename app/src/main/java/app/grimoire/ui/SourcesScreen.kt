@@ -43,7 +43,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
 import app.grimoire.source.Catalog
-import app.grimoire.source.Http
 import app.grimoire.suite.ConfirmDialog
 import app.grimoire.suite.SectionTitle
 import app.grimoire.suite.SettingsCard
@@ -181,11 +180,9 @@ fun LoginScreen(vm: MainViewModel, id: String) {
         AndroidView(
             factory = { context ->
                 WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.userAgentString = Http.USER_AGENT
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    siteSettings()
                     webViewClient = WebViewClient()
+                    webChromeClient = PopupChromeClient()
                     loadUrl(config.baseUrl)
                 }
             },
