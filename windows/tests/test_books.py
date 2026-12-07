@@ -212,3 +212,11 @@ def test_chapter_render():
     assert chapter.keeps_markup(xhtml) and not chapter.keeps_markup("<p>x</p>")
     assert '<div id="g-flow"><p>Un</p><span id="g-end"></span></div>' in chapter.render("<p>Un</p>", "", "")
     assert "été" in chapter.decode('<?xml version="1.0" encoding="ISO-8859-1"?><p>été</p>'.encode("latin-1"))
+
+
+def test_reader_page_opens_at_an_anchor_and_keeps_note_calls_small():
+    from grimoire_win.ui import book_page
+    assert '"anchor": "ntb-016"' in book_page.script(True, 0.0, False, anchor="ntb-016")
+    assert '"anchor": null' in book_page.script(True, 0.0, False)
+    # The reader's sizes must not blow up the book's note calls (they rose to a line of their own).
+    assert 'a[role~="doc-noteref"]' in book_page.css("#fff", "#000", "#00f", 18, True)

@@ -174,5 +174,8 @@ nothing and fails. The app updates itself from that release (suite kit).
   fichier".
 - **Reader**: WebView fed from the zip (no network), text size and page colours forced (Auto,
   Clair, Sombre, Papier, apart from the app's theme), "Pages" (CSS columns sized in pixels, swipe
-  or side taps) or "Défilement", table of contents, previous/next part.
+  or side taps) or "Défilement", table of contents, previous/next part. Links inside the book (table
+  of contents sections, note calls and their way back) open their part at the element they point
+  to. On Android a see-through round button (bottom left by default, dragged anywhere, kept per
+  phone) shows the menu like a tap in the middle of the page, without turning a page.
 

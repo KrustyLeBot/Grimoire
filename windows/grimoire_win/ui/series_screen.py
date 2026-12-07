@@ -101,11 +101,14 @@ class SeriesScreen(QWidget):
         src = self.app.sources.get(self.source)
 
         def show(image):
-            if image is not None and not self.cover.isHidden():
-                pix = QPixmap.fromImage(image).scaled(self.cover.size() * 2, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                                      Qt.TransformationMode.SmoothTransformation)
-                pix.setDevicePixelRatio(2)
-                self.cover.setPixmap(pix)
+            try:
+                if image is not None and not self.cover.isHidden():
+                    pix = QPixmap.fromImage(image).scaled(self.cover.size() * 2, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                                          Qt.TransformationMode.SmoothTransformation)
+                    pix.setDevicePixelRatio(2)
+                    self.cover.setPixmap(pix)
+            except RuntimeError:
+                pass  # the screen was closed while the cover loaded
         self.app.images.get(url, src.image_headers() if src else None, show)
 
     def _changed(self, key: str) -> None:

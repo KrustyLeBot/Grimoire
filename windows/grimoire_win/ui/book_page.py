@@ -12,6 +12,10 @@ COMMON = """
         #g-flow * {{ color: inherit !important; background-color: transparent !important; max-width: 100% !important; }}
         #g-flow p, #g-flow div, #g-flow span, #g-flow li, #g-flow td, #g-flow blockquote, #g-flow a, #g-flow em, #g-flow i, #g-flow b, #g-flow strong {{
                   font-size: inherit !important; line-height: inherit !important; }}
+        #g-flow sup, #g-flow sub, #g-flow a[role~="doc-noteref"], #g-flow a[*|type~="noteref"] {{
+                  font-size: 0.7em !important; line-height: 0 !important; vertical-align: super !important; }}
+        #g-flow sub {{ vertical-align: sub !important; }}
+        #g-flow a[role~="doc-noteref"] sup, #g-flow a[*|type~="noteref"] sup {{ font-size: inherit !important; vertical-align: baseline !important; }}
         #g-flow h1 {{ font-size: 1.6em !important; line-height: 1.3 !important; }}
         #g-flow h2 {{ font-size: 1.35em !important; line-height: 1.3 !important; }}
         #g-flow h3 {{ font-size: 1.2em !important; line-height: 1.3 !important; }}
@@ -96,8 +100,28 @@ SCRIPT = r"""
     else { var max = se.scrollHeight - window.innerHeight; fraction = max > 0 ? se.scrollTop / max : 1; }
     if (isFinite(fraction)) Grimoire.position(fraction);
   }
+  // A link's target inside the part (a note, a section of the table of contents).
+  function target(id) {
+    if (!id) return null;
+    try { id = decodeURIComponent(id); } catch (err) {}
+    return document.getElementById(id) || document.getElementsByName(id)[0] || null;
+  }
+  function goTo(id) {
+    var el = target(id);
+    if (!el) return false;
+    layout();
+    if (c.paged) {
+      var x = el.getBoundingClientRect().left - flow.getBoundingClientRect().left + flow.scrollLeft;
+      show(Math.max(0, Math.min(count() - 1, Math.floor((x + 1) / width))));
+    } else {
+      se.scrollTop = se.scrollTop + el.getBoundingClientRect().top - 16;
+    }
+    report();
+    return true;
+  }
   function go(f) {
     try {
+      if (c.anchor && goTo(c.anchor)) { c.anchor = null; return; }
       layout();
       if (c.paged) { var n = count(); show(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))))); }
       else { se.scrollTop = f * (se.scrollHeight - window.innerHeight); }
@@ -128,6 +152,13 @@ SCRIPT = r"""
   }
   document.addEventListener('click', function (e) {
     var t = e.target;
+    var a = t && t.closest ? t.closest('a[href]') : null;
+    // A link inside this part moves to its target here; one to another part is the app's to open.
+    if (a && a.href.split('#')[0] === location.href.split('#')[0]) {
+      e.preventDefault();
+      goTo(a.hash.slice(1));
+      return;
+    }
     if (t && t.closest && t.closest('a[href], button')) return;
     Grimoire.tap(e.clientX / window.innerWidth);
   });
@@ -161,6 +192,7 @@ SCRIPT = r"""
 """
 
 
-def script(paged: bool, start: float, last: bool, max_width: int = 820) -> str:
-    config = json.dumps({"paged": paged, "start": start, "last": last, "maxWidth": max_width})
+def script(paged: bool, start: float, last: bool, max_width: int = 820, anchor: str | None = None) -> str:
+    """anchor: the id to open the part at (a note, a section), rather than at start."""
+    config = json.dumps({"paged": paged, "start": start, "last": last, "maxWidth": max_width, "anchor": anchor})
     return BRIDGE + SCRIPT.replace("__CONFIG__", config)

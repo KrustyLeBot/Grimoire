@@ -86,7 +86,7 @@ class _Page(QWebEnginePage):
 
     def acceptNavigationRequest(self, url: QUrl, kind, main_frame: bool) -> bool:
         if url.scheme() == SCHEME.decode() and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
-            self.reader.open_path(url.path().lstrip("/"))
+            self.reader.open_path(url.path().lstrip("/"), url.fragment() or None)
             return False
         return url.scheme() == SCHEME.decode()
 
@@ -105,6 +105,7 @@ class BookReaderScreen(QWidget):
         last = self.ctrl.progress(self.key).last
         self.index = 0
         self.start = self.fraction = 0.0
+        self.anchor: str | None = None  # the id the part being loaded opens at (a note, a section)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -200,7 +201,8 @@ class BookReaderScreen(QWidget):
 
     def script(self, path: str) -> str:
         start = self.start if self.epub and path == self.epub.spine[self.index] else 0.0
-        return book_page.script(self.paged, start, path == self.epub.spine[-1])
+        anchor = self.anchor if self.epub and path == self.epub.spine[self.index] else None
+        return book_page.script(self.paged, start, path == self.epub.spine[-1], anchor=anchor)
 
     def load(self) -> None:
         self.page.setBackgroundColor(QColor(self.colors()[0]))
@@ -231,10 +233,10 @@ class BookReaderScreen(QWidget):
         else:
             self.page.runJavaScript(f"window.scrollBy(0, {delta} * window.innerHeight * 0.85)")
 
-    def open(self, index: int, at: float = 0.0) -> None:
+    def open(self, index: int, at: float = 0.0, anchor: str | None = None) -> None:
         if not self.epub or not 0 <= index < len(self.epub.spine):
             return
-        self.index, self.start, self.fraction = index, at, at
+        self.index, self.start, self.fraction, self.anchor = index, at, at, anchor
         self._save()
         self.load()
 
@@ -244,14 +246,18 @@ class BookReaderScreen(QWidget):
     def previous(self) -> None:
         self.open(self.index - 1, 1.0)  # the previous part opens on its last page
 
-    def open_path(self, path: str) -> None:
-        if self.epub and path in self.epub.spine and self.epub.spine.index(path) != self.index:
-            self.open(self.epub.spine.index(path))
+    def open_path(self, path: str, fragment: str | None = None, always: bool = False) -> None:
+        """A link of the book: its part, at the element it points to."""
+        if self.epub and path in self.epub.spine:
+            i = self.epub.spine.index(path)
+            if i != self.index or fragment or always:
+                self.open(i, 0.0, fragment)
 
     def set_mode(self, paged: bool) -> None:
         if paged != self.paged:
             self.paged = paged
             self.start = self.fraction
+            self.anchor = None
             self.app.store.update(ops.set_mode(self.key, "pages" if paged else "scroll"))
             self.load()
 
@@ -260,12 +266,14 @@ class BookReaderScreen(QWidget):
         if size != self.text_size:
             self.text_size = self.app.config.text_size = size
             self.start = self.fraction
+            self.anchor = None
             self.load()
 
     def set_theme(self, t: str) -> None:
         if t != self.theme:
             self.theme = self.app.config.book_theme = t
             self.start = self.fraction
+            self.anchor = None
             self.load()
 
     def _toc(self) -> None:
@@ -274,9 +282,9 @@ class BookReaderScreen(QWidget):
         menu = QMenu(self)
         current = self.epub.spine[self.index]
         for entry in self.epub.toc:
-            action = menu.addAction(entry.title, lambda e=entry: self.open_path(e.path) if e.path != current else None)
+            action = menu.addAction(entry.title, lambda e=entry: self.open_path(e.path, e.fragment, always=True))
             action.setCheckable(True)
-            action.setChecked(entry.path == current)
+            action.setChecked(entry.path == current and not entry.fragment)
         menu.exec(self.cursor().pos())
 
     # ---- position ----
