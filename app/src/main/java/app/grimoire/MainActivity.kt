@@ -7,6 +7,7 @@ import androidx.core.content.IntentCompat
 import app.grimoire.book.BookReaderModel
 import app.grimoire.book.BookReaderScreen
 import app.grimoire.ui.BookScreen
+import app.grimoire.ui.MoveBookDialog
 import app.grimoire.ui.WebScreen
 import android.os.Build
 import android.os.Bundle
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         BookReaderScreen(model, onBack = { vm.back() })
                     }
                 }
+                if (vm.pendingImport != null) MoveBookDialog(vm)
             }
         }
     }
@@ -106,13 +108,13 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
-                if (uri.scheme == "http" || uri.scheme == "https") vm.downloadBook(uri.toString()) else vm.importBook(uri)
+                if (uri.scheme == "http" || uri.scheme == "https") vm.downloadBook(uri.toString()) else vm.openBookFile(uri)
             }
             Intent.ACTION_SEND -> {
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("""https?://\S+""").find(it)?.value }
                 when {
-                    stream != null -> vm.importBook(stream)
+                    stream != null -> vm.openBookFile(stream)
                     link != null -> vm.downloadBook(link)
                     else -> vm.show("Partage un fichier EPUB, ou un lien vers un .epub")
                 }

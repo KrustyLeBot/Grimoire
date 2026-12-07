@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from .books import store as _books
+from .books import isbn as _isbn
 from .books.epub import Epub as _Epub
 from .context import App
 from .core import ops as _ops
@@ -18,6 +19,7 @@ from .services.async_util import run_async
 from .sources.http import describe
 
 LIBRARY_CHECK_MS = 6 * 3600 * 1000
+UNKNOWN_BOOK = "Livre inconnu des catalogues en ligne"
 
 
 @_dataclass
@@ -40,6 +42,7 @@ class Controller(QObject):
         self.series: dict[str, SeriesView] = {}
         self.book_info: dict[str, object] = {}
         self.book_lookup: dict[str, str] = {}
+        self._lookup_runs: dict[str, int] = {}  # a lookup's result counts only if no newer one started
         self.importing = False
         self.refreshing = False
 
@@ -151,21 +154,34 @@ class Controller(QObject):
         return next((i.slug for i in self.app.data.library if i.source == _books.SOURCE and
                      (_books.isbn_of(i.slug) in isbns or any(x in isbns for x in i.isbns))), None)
 
-    def import_book(self, path, link: str | None = None, page: str | None = None, delete_after: bool = False) -> None:
+    def import_book(self, path, link: str | None = None, page: str | None = None, delete_after: bool = False,
+                    move: bool = False) -> None:
+        """Copies the EPUB into the synced books folder. delete_after: a downloaded temporary; move: the
+        user's own file, deleted once the copy is safe."""
         self._set_importing(True)
+        source = Path(path)
 
         def work():
             try:
-                return self.app.books.import_file(Path(path), self.known_book, link, page)
+                b = self.app.books.import_file(source, self.known_book, link, page)
             finally:
                 if delete_after:
-                    Path(path).unlink(missing_ok=True)
+                    source.unlink(missing_ok=True)
+            left = False
+            if move and not self.app.books.in_folder(source):
+                try:
+                    source.unlink()
+                except OSError:
+                    left = True
+            return b, left
 
-        def ok(b):
+        def ok(result):
+            b, left = result
             self._set_importing(False)
             self.app.store.update(_ops.add_book(LibraryItem(_books.SOURCE, b.id, b.title, None, Kind.NOVEL,
-                                                            int(_time.time() * 1000), b.isbns, b.link, b.page)))
-            self.app.notice.emit(f"Fichier de « {b.title} » remplacé" if b.replaced else f"« {b.title} » ajouté à la bibliothèque")
+                                                            int(_time.time() * 1000), b.isbns, b.link, b.page, b.file)))
+            self.app.notice.emit(f"« {b.title} » rangé dans Grimoire ; le fichier d'origine n'a pas pu être supprimé" if left
+                                 else f"Fichier de « {b.title} » remplacé" if b.replaced else f"« {b.title} » ajouté à la bibliothèque")
             self.app.books_changed.emit()
             self.book_imported.emit(b.id)
             self.describe_book(b.id, force=True)
@@ -214,20 +230,28 @@ class Controller(QObject):
         item = self.app.data.item(key)
         self.book_lookup[book_id] = "…"
         self.book_info_changed.emit(book_id)
+        self._lookup_runs[book_id] = run = self._lookup_runs.get(book_id, 0) + 1
+
+        forced = item.isbn if item else None
 
         def work():
             meta = None
             f = self.app.books.file(book_id)
             if f.exists():
                 with _Epub(f) as e:
+                    self.app.books.ensure_cover(book_id, e)
                     meta = (e.title, e.authors, e.language, e.description)
-            isbns = list(dict.fromkeys([x for x in [_books.isbn_of(book_id)] if x] + list(item.isbns if item else ())))
-            return self.app.lookup.find(isbns, meta[0] if meta else (item.title if item else ""), meta[1] if meta else [],
-                                        meta[2] if meta else None, meta[3] if meta else None)
+            # An ISBN typed by the user is the only one tried: the file's are the ones that failed.
+            isbns = [forced] if forced else \
+                list(dict.fromkeys([x for x in [_books.isbn_of(book_id)] if x] + list(item.isbns if item else ())))
+            title = "" if forced else meta[0] if meta else (item.title if item else "")
+            return self.app.lookup.find(isbns, title, meta[1] if meta else [], meta[2] if meta else None, meta[3] if meta else None)
 
         def ok(found):
+            if self._lookup_runs.get(book_id) != run:
+                return  # an ISBN typed meanwhile started another lookup
             if found is None:
-                self.book_lookup[book_id] = "Livre inconnu des catalogues en ligne"
+                self.book_lookup[book_id] = f"Aucun livre trouvé pour l'ISBN {forced}" if forced else UNKNOWN_BOOK
             else:
                 self.app.books.save_info(book_id, found)
                 self.book_info[book_id] = found
@@ -236,9 +260,26 @@ class Controller(QObject):
             self.book_info_changed.emit(book_id)
 
         def failed(e):
+            if self._lookup_runs.get(book_id) != run:
+                return
             self.book_lookup[book_id] = f"Infos en ligne indisponibles : {describe(e)}"
             self.book_info_changed.emit(book_id)
         run_async(work, ok, failed)
+
+    def set_book_isbn(self, book_id: str, raw: str) -> bool:
+        """The ISBN the user typed, when the catalogues did not find the book (or found another one): kept
+        in the library, so every device uses it. Blank goes back to the file's ISBNs."""
+        value = None
+        if raw.strip():
+            value = _isbn.normalize(raw)
+            if value is None:
+                return False
+        self.app.store.update(_ops.book_isbn(series_key(_books.SOURCE, book_id), value))
+        self.app.books.forget_info(book_id)
+        self.book_info.pop(book_id, None)
+        self.book_lookup.pop(book_id, None)
+        self.describe_book(book_id, force=True)
+        return True
 
     def remove_book(self, book_id: str) -> None:
         self.app.store.update(_ops.remove_from_library(series_key(_books.SOURCE, book_id)))

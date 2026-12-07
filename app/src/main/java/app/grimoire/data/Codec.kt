@@ -38,6 +38,8 @@ object Codec {
                 .apply { if (i.isbns.isNotEmpty()) put("isbns", JSONArray(i.isbns)) }
                 .apply { if (i.link != null) put("link", i.link) }
                 .apply { if (i.page != null) put("page", i.page) }
+                .apply { if (i.file != null) put("file", i.file) }
+                .apply { if (i.isbn != null) put("isbn", i.isbn) }
         }),
     ).toString(2)
 
@@ -48,6 +50,8 @@ object Codec {
             isbns = o.optJSONArray("isbns")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             link = o.optString("link").ifBlank { null },
             page = o.optString("page").ifBlank { null },
+            file = o.optString("file").ifBlank { null },
+            isbn = o.optString("isbn").ifBlank { null },
         )
     }
 

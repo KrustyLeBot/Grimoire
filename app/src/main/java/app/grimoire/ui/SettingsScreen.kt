@@ -59,8 +59,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var size by remember { mutableLongStateOf(vm.app.downloads.sizeBytes()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val data by vm.data.collectAsState()
-    var bookBytes by remember { mutableLongStateOf(vm.app.books.sizeBytes()) }
-    var confirmBooks by remember { mutableStateOf(false) }
+    val bookBytes = remember { vm.app.books.sizeBytes() }
     var bookTheme by remember { mutableStateOf(BookTheme.of(settings.bookTheme)) }
     var editing by remember { mutableStateOf<Pair<Int?, WebSearch>?>(null) }
 
@@ -100,8 +99,7 @@ fun SettingsScreen(vm: MainViewModel) {
             SectionTitle("Livres")
             SettingsCard {
                 Text("Fichiers EPUB : ${bookBytes / 1_000_000} Mo", fontWeight = FontWeight.SemiBold)
-                SettingsHint("Gardés sur le téléphone seulement. Ta lecture est synchronisée, et un livre se retélécharge depuis sa page.")
-                OutlinedButton(onClick = { confirmBooks = true }, enabled = bookBytes > 0) { Text("Supprimer les fichiers") }
+                SettingsHint("Rangés dans Documents/Grimoire/books, au nom de chaque livre, et synchronisés avec tes autres appareils comme ta lecture. Le lien de téléchargement d'un livre est gardé aussi.")
                 Text("Couleurs de lecture", fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BookTheme.entries.forEach { t ->
@@ -109,7 +107,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     }
                 }
                 SettingsHint("Indépendant du thème de l'app : Papier imite le papier, Auto suit le thème du téléphone. Aussi réglable dans le lecteur.")
-                SettingsHint("Les infos des livres (couverture, auteurs, résumé) viennent d'Open Library et du catalogue de la BnF, d'après l'ISBN.")
+                SettingsHint("Les infos des livres (couverture, auteurs, résumé) viennent d'Open Library et du catalogue de la BnF, d'après l'ISBN. Un livre non reconnu se retrouve en saisissant son ISBN sur sa page.")
             }
 
             SectionTitle("Recherche web")
@@ -135,12 +133,6 @@ fun SettingsScreen(vm: MainViewModel) {
             )
             Spacer(Modifier.height(32.dp))
         }
-    }
-    if (confirmBooks) {
-        ConfirmDialog(
-            "Supprimer les fichiers des livres ?", "${bookBytes / 1_000_000} Mo libérés. Les livres restent dans ta bibliothèque avec ta lecture.", "Supprimer",
-            onConfirm = { vm.app.books.deleteAll(); bookBytes = 0 }, onDismiss = { confirmBooks = false }, destructive = true,
-        )
     }
     editing?.let { (index, search) ->
         var name by remember(index) { mutableStateOf(search.name) }

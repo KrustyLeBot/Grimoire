@@ -32,14 +32,26 @@ def add_to_library(source: str, details: SeriesDetails, now: int | None = None) 
 
 
 def add_book(item: LibraryItem) -> Op:
-    """A book from a file; an existing entry gets the ISBNs it lacked."""
+    """A book from a file; an existing entry gets the ISBNs it lacked and the new file's name."""
     def op(d: AppData) -> AppData:
         if not d.item(item.key):
             return replace(d, library=d.library + (item,))
         return replace(d, library=tuple(
-            replace(i, isbns=tuple(dict.fromkeys(i.isbns + item.isbns)), link=item.link or i.link, page=item.page or i.page)
+            replace(i, isbns=tuple(dict.fromkeys(i.isbns + item.isbns)), link=item.link or i.link, page=item.page or i.page,
+                    file=item.file or i.file)
             if i.key == item.key else i for i in d.library))
     return op
+
+
+def book_files(names: dict[str, str]) -> Op:
+    """Books whose file got a name in the synced folder (files of older versions moved there)."""
+    return lambda d: replace(d, library=tuple(
+        replace(i, file=names[i.slug]) if i.source == "files" and i.slug in names else i for i in d.library))
+
+
+def book_isbn(key: str, isbn: str | None) -> Op:
+    """The ISBN the user typed for a book (None: back to the file's)."""
+    return lambda d: replace(d, library=tuple(replace(i, isbn=isbn) if i.key == key else i for i in d.library))
 
 
 def describe_book(key: str, title: str, cover: str | None, isbns: Iterable[str]) -> Op:

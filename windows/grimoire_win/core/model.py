@@ -58,6 +58,8 @@ class LibraryItem:
     isbns: tuple[str, ...] = ()
     link: str | None = None
     page: str | None = None
+    file: str | None = None  # a book's file name in the synced books folder (older books: <id>.epub)
+    isbn: str | None = None  # the ISBN typed by the user: the lookup uses it instead of the file's
 
     @property
     def key(self) -> str:

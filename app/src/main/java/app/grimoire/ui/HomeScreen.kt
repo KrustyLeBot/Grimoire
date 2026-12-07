@@ -84,7 +84,7 @@ import app.grimoire.suite.UpdateBanner
 fun HomeScreen(vm: MainViewModel) {
     val online by vm.app.online.collectAsState()
     val storeError by vm.store.error.collectAsState()
-    val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBook) }
+    val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openBookFile) }
     Scaffold(
         topBar = {
             SuiteTopBar("Grimoire") {

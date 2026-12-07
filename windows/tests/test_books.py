@@ -5,8 +5,10 @@ import pytest
 
 from grimoire_win.books import chapter, info, isbn, language
 from grimoire_win.books.epub import Epub, EpubError
-from grimoire_win.books.store import Books, id_of, isbn_of, percent
-from grimoire_win.core.model import LastRead
+from grimoire_win.books.store import SOURCE, Books, base_name, id_of, isbn_of, percent
+from grimoire_win.core import ops
+from grimoire_win.core.model import Kind, LastRead, LibraryItem
+from grimoire_win.core.store import Store
 
 CONTAINER = """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
 <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
@@ -102,11 +104,70 @@ def test_import_attaches_to_a_known_book(tmp_path):
     epub = make_epub(tmp_path, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": OPF3, "OEBPS/nav.xhtml": NAV,
                                 "OEBPS/Text/chap 1.xhtml": "<html/>", "OEBPS/Text/chap2.xhtml": "<html/>",
                                 "OEBPS/Images/cover.jpg": "jpg"})
-    books = Books(tmp_path / "data")
+    store = Store(tmp_path / "Grimoire", lambda: ())
+    store.load()
+    books = Books(store, tmp_path / "private")
+
+    def add(b):
+        store.update(ops.add_book(LibraryItem(SOURCE, b.id, b.title, None, Kind.NOVEL, 1, b.isbns, file=b.file)))
+
     imported = books.import_file(epub, lambda isbns: "isbn-9780306406157" if "9780306406157" in isbns else None)
     assert imported.id == "isbn-9780306406157" and not imported.replaced
+    # In the synced folder, named after the book; the original stays where it was.
+    assert imported.file == "Le Petit Prince - Antoine de Saint-Exupéry.epub"
+    assert (tmp_path / "Grimoire" / "books" / imported.file).exists() and epub.exists()
+    assert books.present() == set()  # not in the library yet
+    add(imported)
     assert books.present() == {"isbn-9780306406157"} and books.local_cover(imported.id)
-    assert books.import_file(epub, lambda _: None).id == "isbn-9782070612758"
+    assert books.file(imported.id).name == imported.file
+    # The same book again replaces its file under the same name.
+    again = books.import_file(epub, lambda isbns: "isbn-9780306406157")
+    assert again.replaced and again.file == imported.file
+    # Another book with the same title gets a name of its own.
+    other = books.import_file(epub, lambda _: None)
+    assert other.id == "isbn-9782070612758" and other.file == "Le Petit Prince - Antoine de Saint-Exupéry (2).epub"
+    # A file of the folder opened again keeps its name; no temporary is left behind.
+    add(other)
+    assert books.import_file(books.file(other.id), lambda _: None).file == other.file
+    assert sorted(p.name for p in (tmp_path / "Grimoire" / "books").iterdir()) == sorted([imported.file, other.file])
+
+
+def test_files_of_older_versions_move_to_the_folder(tmp_path):
+    epub = make_epub(tmp_path, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": OPF3, "OEBPS/nav.xhtml": NAV,
+                                "OEBPS/Text/chap 1.xhtml": "<html/>", "OEBPS/Text/chap2.xhtml": "<html/>"})
+    store = Store(tmp_path / "Grimoire", lambda: ())
+    store.load()
+    store.update(ops.add_book(LibraryItem(SOURCE, "isbn-9782070612758", "Le Petit Prince", None, Kind.NOVEL, 1)))
+    legacy = tmp_path / "private" / "books"
+    legacy.mkdir(parents=True)
+    (legacy / "isbn-9782070612758.epub").write_bytes(epub.read_bytes())
+    (legacy / "isbn-9782070612758.cover").write_bytes(b"jpg")
+    (legacy / "isbn-unknown.epub").write_bytes(b"PK")
+    books = Books(store, tmp_path / "private")
+    moved = books.migrate()
+    assert moved == {"isbn-9782070612758": "Le Petit Prince - Antoine de Saint-Exupéry.epub"}
+    store.update(ops.book_files(moved))
+    assert books.present() == {"isbn-9782070612758"} and books.local_cover("isbn-9782070612758")
+    assert [p.name for p in legacy.iterdir()] == ["isbn-unknown.epub"]
+
+
+def test_file_names():
+    assert base_name("Le Petit Prince", ["Antoine de Saint-Exupéry", "X"]) == "Le Petit Prince - Antoine de Saint-Exupéry"
+    assert base_name(" Tome 1 : Le début? ", ["A. B."]) == "Tome 1 Le début - A. B"
+    assert base_name("  ", []) == "Livre"
+    assert len(base_name("x" * 300, [])) == 120
+
+
+def test_typed_isbn_is_synced_and_cleared(tmp_path):
+    store = Store(tmp_path, lambda: ())
+    store.load()
+    store.update(ops.add_book(LibraryItem(SOURCE, "id-1", "Livre", None, Kind.NOVEL, 1, ("9780306406157",), file="Livre.epub")))
+    store.update(ops.book_isbn("files:id-1", "9782070612758"))
+    again = Store(tmp_path, lambda: ())
+    again.load()
+    assert again.data.library[0].isbn == "9782070612758" and again.data.library[0].file == "Livre.epub"
+    store.update(ops.book_isbn("files:id-1", None))
+    assert store.data.library[0].isbn is None
 
 
 def test_catalogues():
