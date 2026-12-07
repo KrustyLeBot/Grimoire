@@ -89,7 +89,7 @@ def test_an_opened_book_moves_into_the_folder(qapp, window, tmp_path):
     assert not epub.exists()
     assert (window.app.store.root / "books" / item().file).exists()
     assert "isbn-9782070612758" in window.app.books.present()
-    saved = json.loads((window.app.store.root / "library.json").read_text())
+    saved = json.loads((window.app.store.root / "library.json").read_text(encoding="utf-8"))
     assert any(i.get("file") == item().file for i in saved["items"])
 
 
