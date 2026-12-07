@@ -90,7 +90,8 @@ def test_an_opened_book_moves_into_the_folder(qapp, window, tmp_path):
     assert (window.app.store.root / "books" / item().file).exists()
     assert "isbn-9782070612758" in window.app.books.present()
     saved = json.loads((window.app.store.root / "library.json").read_text(encoding="utf-8"))
-    assert any(i.get("file") == item().file for i in saved["items"])
+    assert window.app.store.error is None, window.app.store.error
+    assert any(i.get("file") == item().file for i in saved["items"]), (item(), saved["items"])
 
 
 def test_a_typed_isbn_is_kept_and_checked(window):
