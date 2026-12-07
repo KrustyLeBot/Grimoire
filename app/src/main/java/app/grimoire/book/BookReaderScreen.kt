@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,6 +98,7 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
     BackHandler {
         when {
             toc -> toc = false
+            menu -> menu = false
             model.canReturn -> model.returnBack()
             else -> onBack()
         }
@@ -137,6 +139,7 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                     }
                     if (model.canReturn) IconButton(onClick = { model.returnBack() }) { Icon(Icons.AutoMirrored.Filled.Undo, "Retour au texte") }
                     IconButton(onClick = { toc = true }, enabled = epub?.toc?.isNotEmpty() == true) { Icon(Icons.AutoMirrored.Filled.List, "Table des matières") }
+                    IconButton(onClick = { menu = false }) { Icon(Icons.Default.Close, "Fermer le menu") }
                 }
             }
         }
