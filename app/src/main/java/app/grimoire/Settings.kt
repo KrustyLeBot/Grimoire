@@ -29,6 +29,18 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putLong("library_checked_at", v).apply()
 
 
+    /**
+     * Where the book reader's menu button sits, as fractions of the free space (0, 1: bottom left).
+     * Moved by dragging it.
+     */
+    var menuButtonX: Float
+        get() = prefs.getFloat("menu_button_x", 0f)
+        set(v) = prefs.edit().putFloat("menu_button_x", v).apply()
+
+    var menuButtonY: Float
+        get() = prefs.getFloat("menu_button_y", 1f)
+        set(v) = prefs.edit().putFloat("menu_button_y", v).apply()
+
     /** Page colours of the book reader ([app.grimoire.book.BookTheme]); "auto" follows the app. */
     var bookTheme: String
         get() = prefs.getString("book_theme", "auto") ?: "auto"

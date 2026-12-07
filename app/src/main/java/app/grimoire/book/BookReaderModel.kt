@@ -32,6 +32,9 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         private set
     var fraction by mutableFloatStateOf(0f)
         private set
+    /** The id the chapter being loaded opens at (a note, a section), instead of [start]. */
+    var anchor: String? = null
+        private set
     var paged by mutableStateOf(app.store.data.value.progress[key]?.mode != MODE_SCROLL)
         private set
     var textSize by mutableIntStateOf(app.settings.textSize)
@@ -65,10 +68,11 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         }
     }
 
-    fun open(i: Int, at: Float = 0f) {
+    fun open(i: Int, at: Float = 0f, target: String? = null) {
         if (i !in 0 until count) return
         index = i
         start = at
+        anchor = target
         fraction = at
         generation++
         save()
@@ -79,14 +83,12 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
     /** The previous chapter opens on its last page, as when turning pages back. */
     fun previous() = open(index - 1, 1f)
 
-    fun openToc(entry: TocEntry) {
-        val i = epub?.spine?.indexOf(entry.path) ?: -1
-        if (i >= 0) open(i)
-    }
+    fun openToc(entry: TocEntry) = openPath(entry.path, entry.fragment, always = true)
 
-    fun openPath(path: String) {
+    /** A link of the book: its part, at the element it points to. */
+    fun openPath(path: String, fragment: String? = null, always: Boolean = false) {
         val i = epub?.spine?.indexOf(path) ?: -1
-        if (i >= 0 && i != index) open(i)
+        if (i >= 0 && (i != index || fragment != null || always)) open(i, 0f, fragment)
     }
 
     fun onPosition(f: Float) {
@@ -99,6 +101,7 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         if (paged == this.paged) return
         this.paged = paged
         start = fraction
+        anchor = null
         generation++
         app.store.update(op = Ops.setMode(key, if (paged) MODE_PAGES else MODE_SCROLL))
     }
@@ -109,6 +112,7 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         textSize = size
         app.settings.textSize = size
         start = fraction
+        anchor = null
         generation++
     }
 
@@ -117,6 +121,7 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         theme = t
         app.settings.bookTheme = t.raw
         start = fraction
+        anchor = null
         generation++
     }
 

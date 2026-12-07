@@ -64,14 +64,15 @@ class BookScreen(QWidget):
         url = (info.cover if info else None) or (item.cover if item else None) or self.app.books.local_cover(self.book_id)
         if url:
             def show(img, cover=cover):
-                if img is not None:
+                if img is None:
+                    return
+                try:
                     pix = QPixmap.fromImage(img).scaled(cover.size() * 2, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                                         Qt.TransformationMode.SmoothTransformation)
                     pix.setDevicePixelRatio(2)
-                    try:
-                        cover.setPixmap(pix)
-                    except RuntimeError:
-                        pass  # the screen was rebuilt meanwhile
+                    cover.setPixmap(pix)
+                except RuntimeError:
+                    pass  # the screen was rebuilt meanwhile: its label is gone
             self.app.images.get(url, None, show)
         col = QVBoxLayout()
         col.addWidget(w.label(title, "heading"))

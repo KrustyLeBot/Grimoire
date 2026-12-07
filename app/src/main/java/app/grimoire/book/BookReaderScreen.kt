@@ -14,6 +14,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
@@ -99,6 +113,8 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
             epub == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             else -> BookView(model, epub, page, onTap = { menu = !menu })
         }
+        // On a narrow screen the middle of the page, which shows the menu, is a thin strip.
+        if (epub != null && !menu) MenuButton(app, page) { menu = true }
 
         // The menu follows the app's theme; a Surface gives its texts and icons the matching colour.
         AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
@@ -173,6 +189,45 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
 
 
 /**
+ * Shows the menu, as a tap in the middle of the page does, without turning a page. See-through so
+ * the text stays readable under it, outlined in the page's text colour so it is still found.
+ * Dragged anywhere; its place is kept on this phone.
+ */
+@Composable
+private fun MenuButton(app: GrimoireApp, page: PageColors, onClick: () -> Unit) {
+    val settings = app.settings
+    val text = Color(android.graphics.Color.parseColor(page.text))
+    val background = Color(android.graphics.Color.parseColor(page.background))
+    var x by remember { mutableFloatStateOf(settings.menuButtonX.coerceIn(0f, 1f)) }
+    var y by remember { mutableFloatStateOf(settings.menuButtonY.coerceIn(0f, 1f)) }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
+        val size = 44.dp
+        val density = LocalDensity.current
+        val freeX = with(density) { (maxWidth - size).toPx() }.coerceAtLeast(0f)
+        val freeY = with(density) { (maxHeight - size).toPx() }.coerceAtLeast(0f)
+        Box(
+            Modifier
+                .offset { IntOffset((x * freeX).roundToInt(), (y * freeY).roundToInt()) }
+                .size(size)
+                .clip(CircleShape)
+                .background(background.copy(alpha = 0.35f))
+                .border(1.5.dp, text.copy(alpha = 0.35f), CircleShape)
+                .pointerInput(freeX, freeY) {
+                    detectDragGestures(onDragEnd = { settings.menuButtonX = x; settings.menuButtonY = y }) { change, drag ->
+                        change.consume()
+                        if (freeX > 0f) x = (x + drag.x / freeX).coerceIn(0f, 1f)
+                        if (freeY > 0f) y = (y + drag.y / freeY).coerceIn(0f, 1f)
+                    }
+                }
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Default.Menu, "Afficher le menu", tint = text.copy(alpha = 0.55f))
+        }
+    }
+}
+
+/**
  * The chapter in a WebView, its files served straight from the EPUB (nothing goes to the
  * network). Each chapter is prepared by [Chapter] with the reader's style and script, which lay
  * it out in pages or as one scroll, report the position and turn pages.
@@ -213,7 +268,7 @@ private fun BookView(model: BookReaderModel, epub: Epub, page: PageColors, onTap
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
-                        if (url.host == HOST) model.openPath(URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8"))
+                        if (url.host == HOST) model.openPath(URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8"), url.fragment)
                         return true
                     }
                 }
@@ -294,6 +349,10 @@ private fun css(model: BookReaderModel, page: PageColors): String {
         #g-flow * { color: inherit !important; background-color: transparent !important; max-width: 100% !important; }
         #g-flow p, #g-flow div, #g-flow span, #g-flow li, #g-flow td, #g-flow blockquote, #g-flow a, #g-flow em, #g-flow i, #g-flow b, #g-flow strong {
                   font-size: inherit !important; line-height: inherit !important; }
+        #g-flow sup, #g-flow sub, #g-flow a[role~="doc-noteref"], #g-flow a[*|type~="noteref"] {
+                  font-size: 0.7em !important; line-height: 0 !important; vertical-align: super !important; }
+        #g-flow sub { vertical-align: sub !important; }
+        #g-flow a[role~="doc-noteref"] sup, #g-flow a[*|type~="noteref"] sup { font-size: inherit !important; vertical-align: baseline !important; }
         #g-flow h1 { font-size: 1.6em !important; line-height: 1.3 !important; }
         #g-flow h2 { font-size: 1.35em !important; line-height: 1.3 !important; }
         #g-flow h3 { font-size: 1.2em !important; line-height: 1.3 !important; }
@@ -322,6 +381,7 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
         .put("paged", model.paged)
         .put("start", if (path == epub.spine.getOrNull(model.index)) model.start.toDouble() else 0.0)
         .put("last", path == epub.spine.last())
+        .put("anchor", if (path == epub.spine.getOrNull(model.index)) model.anchor else null)
     return """
 (function () {
   var c = $config;
@@ -359,8 +419,28 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
     else { var max = se.scrollHeight - window.innerHeight; fraction = max > 0 ? se.scrollTop / max : 1; }
     if (isFinite(fraction)) Grimoire.position(fraction);
   }
+  // A link's target inside the part (a note, a section of the table of contents).
+  function target(id) {
+    if (!id) return null;
+    try { id = decodeURIComponent(id); } catch (err) {}
+    return document.getElementById(id) || document.getElementsByName(id)[0] || null;
+  }
+  function goTo(id) {
+    var el = target(id);
+    if (!el) return false;
+    layout();
+    if (c.paged) {
+      var x = el.getBoundingClientRect().left - flow.getBoundingClientRect().left + flow.scrollLeft;
+      show(Math.max(0, Math.min(count() - 1, Math.floor((x + 1) / width))));
+    } else {
+      se.scrollTop = se.scrollTop + el.getBoundingClientRect().top - 16;
+    }
+    report();
+    return true;
+  }
   function go(f) {
     try {
+      if (c.anchor && goTo(c.anchor)) { c.anchor = null; return; }
       layout();
       if (c.paged) { var n = count(); show(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))))); }
       else { se.scrollTop = f * (se.scrollHeight - window.innerHeight); }
@@ -391,6 +471,13 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
   }
   document.addEventListener('click', function (e) {
     var t = e.target;
+    var a = t && t.closest ? t.closest('a[href]') : null;
+    // A link inside this part moves to its target here; one to another part is the app's to open.
+    if (a && a.href.split('#')[0] === location.href.split('#')[0]) {
+      e.preventDefault();
+      goTo(a.hash.slice(1));
+      return;
+    }
     if (t && t.closest && t.closest('a[href], button')) return;
     Grimoire.tap(e.clientX / window.innerWidth);
   });
