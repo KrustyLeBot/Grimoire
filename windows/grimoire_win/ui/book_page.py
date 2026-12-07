@@ -58,6 +58,7 @@ var Grimoire = {
   position: function (f) { this.send({t: 'position', f: f}); },
   next: function () { this.send({t: 'next'}); },
   prev: function () { this.send({t: 'prev'}); },
+  link: function () { this.send({t: 'link'}); },
   tap: function (x) { this.send({t: 'tap', x: x}); }
 };
 """
@@ -156,7 +157,7 @@ SCRIPT = r"""
     // A link inside this part moves to its target here; one to another part is the app's to open.
     if (a && a.href.split('#')[0] === location.href.split('#')[0]) {
       e.preventDefault();
-      goTo(a.hash.slice(1));
+      if (target(a.hash.slice(1))) { Grimoire.link(); goTo(a.hash.slice(1)); }
       return;
     }
     if (t && t.closest && t.closest('a[href], button')) return;

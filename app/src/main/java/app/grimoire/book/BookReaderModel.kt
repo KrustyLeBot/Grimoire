@@ -3,6 +3,7 @@ package app.grimoire.book
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.grimoire.GrimoireApp
@@ -84,6 +85,31 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
     fun previous() = open(index - 1, 1f)
 
     fun openToc(entry: TocEntry) = openPath(entry.path, entry.fragment, always = true)
+
+    /** Where links of the book (a note call…) were followed from, the latest last. */
+    private val returns = mutableStateListOf<Pair<Int, Float>>()
+    val canReturn get() = returns.isNotEmpty()
+
+    /** A link is about to be followed: the place it leaves is kept to come back to. */
+    fun rememberPlace() {
+        if (count == 0) return
+        returns += index to fraction
+        if (returns.size > 50) returns.removeAt(0)
+    }
+
+    /** A link of the book clicked in the page, to another part. */
+    fun followLink(path: String, fragment: String?) {
+        val i = epub?.spine?.indexOf(path) ?: -1
+        if (i < 0) return
+        rememberPlace()
+        open(i, 0f, fragment)
+    }
+
+    /** Back to where the last followed link was clicked. */
+    fun returnBack() {
+        val (i, at) = returns.removeLastOrNull() ?: return
+        open(i, at)
+    }
 
     /** A link of the book: its part, at the element it points to. */
     fun openPath(path: String, fragment: String? = null, always: Boolean = false) {

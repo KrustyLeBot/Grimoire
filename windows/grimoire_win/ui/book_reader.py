@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QUrl
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineUrlRequestJob, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -86,7 +86,9 @@ class _Page(QWebEnginePage):
 
     def acceptNavigationRequest(self, url: QUrl, kind, main_frame: bool) -> bool:
         if url.scheme() == SCHEME.decode() and kind == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
-            self.reader.open_path(url.path().lstrip("/"), url.fragment() or None)
+            # Loading another page from inside this callback crashes the web engine: done just after.
+            path, fragment = url.path().lstrip("/"), url.fragment() or None
+            QTimer.singleShot(0, lambda: self.reader.follow_link(path, fragment))
             return False
         return url.scheme() == SCHEME.decode()
 
@@ -106,6 +108,7 @@ class BookReaderScreen(QWidget):
         self.index = 0
         self.start = self.fraction = 0.0
         self.anchor: str | None = None  # the id the part being loaded opens at (a note, a section)
+        self.returns: list[tuple[int, float]] = []  # where links of the book were followed from, latest last
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -124,6 +127,10 @@ class BookReaderScreen(QWidget):
         names.addWidget(self.title)
         names.addWidget(self.part)
         row.addLayout(names, 1)
+        self.return_button = w.button("Retour au texte", "outlined", self.return_back)
+        self.return_button.setToolTip("Revenir où tu étais avant de suivre le lien (Retour arrière)")
+        self.return_button.hide()
+        row.addWidget(self.return_button)
         row.addWidget(w.tool("toc", "Table des matières", self._toc))
         root.addWidget(top)
 
@@ -170,7 +177,7 @@ class BookReaderScreen(QWidget):
             b.addWidget(c)
         root.addWidget(bottom)
 
-        for keys, fn in ((("Right", "PgDown", "Space"), lambda: self.turn(1)), (("Left", "PgUp"), lambda: self.turn(-1)),
+        for keys, fn in ((("Backspace",), self.return_back), (("Right", "PgDown", "Space"), lambda: self.turn(1)), (("Left", "PgUp"), lambda: self.turn(-1)),
                          (("Ctrl++", "Ctrl+="), lambda: self.change_size(1)), (("Ctrl+-",), lambda: self.change_size(-1))):
             for k in keys:
                 QShortcut(QKeySequence(k), self, activated=fn)
@@ -220,6 +227,8 @@ class BookReaderScreen(QWidget):
             self.next_part()
         elif kind == "prev":
             self.previous()
+        elif kind == "link":
+            self.remember_place()
         elif kind == "tap" and self.paged:
             x = float(m.get("x") or 0.5)
             if x < 0.3:
@@ -245,6 +254,25 @@ class BookReaderScreen(QWidget):
 
     def previous(self) -> None:
         self.open(self.index - 1, 1.0)  # the previous part opens on its last page
+
+    def remember_place(self) -> None:
+        """A link is about to be followed: the place it leaves is kept to come back to."""
+        if self.epub:
+            self.returns = (self.returns + [(self.index, self.fraction)])[-50:]
+            self.return_button.show()
+
+    def follow_link(self, path: str, fragment: str | None) -> None:
+        """A link of the book clicked in the page, to another part."""
+        if self.epub and path in self.epub.spine:
+            self.remember_place()
+            self.open(self.epub.spine.index(path), 0.0, fragment)
+
+    def return_back(self) -> None:
+        """Back to where the last followed link was clicked."""
+        if self.returns:
+            index, at = self.returns.pop()
+            self.return_button.setVisible(bool(self.returns))
+            self.open(index, at)
 
     def open_path(self, path: str, fragment: str | None = None, always: bool = False) -> None:
         """A link of the book: its part, at the element it points to."""

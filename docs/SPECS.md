@@ -176,6 +176,7 @@ nothing and fails. The app updates itself from that release (suite kit).
   Clair, Sombre, Papier, apart from the app's theme), "Pages" (CSS columns sized in pixels, swipe
   or side taps) or "Défilement", table of contents, previous/next part. Links inside the book (table
   of contents sections, note calls and their way back) open their part at the element they point
-  to. On Android a see-through round button (bottom left by default, dragged anywhere, kept per
+  to; after following one, "Retour au texte" (and Back on Android, Backspace on Windows) goes back to
+  the place it was clicked from. On Android a see-through round button (bottom left by default, dragged anywhere, kept per
   phone) shows the menu like a tap in the middle of the page, without turning a page.
 
