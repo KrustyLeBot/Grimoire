@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TextDecrease
@@ -93,7 +94,13 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
     var toc by remember { mutableStateOf(false) }
     Immersive(hidden = !menu, keepOn = app.settings.keepScreenOn)
     DisposableEffect(Unit) { onDispose { model.close() } }
-    BackHandler { if (toc) toc = false else onBack() }
+    BackHandler {
+        when {
+            toc -> toc = false
+            model.canReturn -> model.returnBack()
+            else -> onBack()
+        }
+    }
 
     val colors = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
@@ -115,6 +122,9 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
         }
         // On a narrow screen the middle of the page, which shows the menu, is a thin strip.
         if (epub != null && !menu) MenuButton(app, page) { menu = true }
+        if (epub != null && !menu && model.canReturn) {
+            ReturnButton(page, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp)) { model.returnBack() }
+        }
 
         // The menu follows the app's theme; a Surface gives its texts and icons the matching colour.
         AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
@@ -125,6 +135,7 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                         Text(model.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(model.chapterTitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    if (model.canReturn) IconButton(onClick = { model.returnBack() }) { Icon(Icons.AutoMirrored.Filled.Undo, "Retour au texte") }
                     IconButton(onClick = { toc = true }, enabled = epub?.toc?.isNotEmpty() == true) { Icon(Icons.AutoMirrored.Filled.List, "Table des matières") }
                 }
             }
@@ -227,6 +238,26 @@ private fun MenuButton(app: GrimoireApp, page: PageColors, onClick: () -> Unit) 
     }
 }
 
+/** Back to the text after following a link (a note call): shown until used. */
+@Composable
+private fun ReturnButton(page: PageColors, modifier: Modifier, onClick: () -> Unit) {
+    val text = Color(android.graphics.Color.parseColor(page.text))
+    val background = Color(android.graphics.Color.parseColor(page.background))
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(background.copy(alpha = 0.85f))
+            .border(1.5.dp, text.copy(alpha = 0.4f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.AutoMirrored.Filled.Undo, null, tint = text.copy(alpha = 0.8f))
+        Text("Retour au texte", color = text.copy(alpha = 0.9f), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
 /**
  * The chapter in a WebView, its files served straight from the EPUB (nothing goes to the
  * network). Each chapter is prepared by [Chapter] with the reader's style and script, which lay
@@ -268,7 +299,7 @@ private fun BookView(model: BookReaderModel, epub: Epub, page: PageColors, onTap
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
-                        if (url.host == HOST) model.openPath(URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8"), url.fragment)
+                        if (url.host == HOST) model.followLink(URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8"), url.fragment)
                         return true
                     }
                 }
@@ -297,6 +328,12 @@ internal class Bridge(private val model: BookReaderModel) {
     @JavascriptInterface
     fun position(fraction: Float) {
         main.post { model.onPosition(fraction) }
+    }
+
+    /** A link inside the part is followed: the place it leaves is kept. */
+    @JavascriptInterface
+    fun link() {
+        main.post { model.rememberPlace() }
     }
 
     @JavascriptInterface
@@ -475,7 +512,7 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
     // A link inside this part moves to its target here; one to another part is the app's to open.
     if (a && a.href.split('#')[0] === location.href.split('#')[0]) {
       e.preventDefault();
-      goTo(a.hash.slice(1));
+      if (target(a.hash.slice(1))) { Grimoire.link(); goTo(a.hash.slice(1)); }
       return;
     }
     if (t && t.closest && t.closest('a[href], button')) return;
