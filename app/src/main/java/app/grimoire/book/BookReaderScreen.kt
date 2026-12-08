@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -141,7 +142,7 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                     Column(Modifier.weight(1f)) {
                         Text(model.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(model.chapterTitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(model.place, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (model.canReturn) IconButton(onClick = { model.returnBack() }) { Icon(Icons.AutoMirrored.Filled.Undo, "Retour au texte") }
                     // Read to 100 %: for a book whose last pages (index, glossary…) will not be read.
@@ -162,8 +163,8 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                         IconButton(onClick = { model.previous() }, enabled = model.index > 0) { Icon(Icons.Default.SkipPrevious, "Partie précédente") }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                if (read) "Lu · 100 % · partie ${model.index + 1} / ${model.count}"
-                                else "${(model.overall * 100).toInt()} % · partie ${model.index + 1} / ${model.count}",
+                                if (read) "Lu · 100 % du livre"
+                                else "${(model.overall * 100).toInt()} % du livre",
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             LinearProgressIndicator(progress = { if (read) 1f else model.overall }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
@@ -196,14 +197,19 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
             onDismissRequest = { toc = false },
             title = { Text("Table des matières") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                    itemsIndexed(model.epub?.toc.orEmpty()) { _, entry ->
-                        val current = model.epub?.spine?.getOrNull(model.index) == entry.path
+                val here = model.tocIndex
+                val list = rememberLazyListState(initialFirstVisibleItemIndex = ((here ?: 0) - 2).coerceAtLeast(0))
+                LazyColumn(Modifier.heightIn(max = 480.dp), state = list) {
+                    itemsIndexed(model.epub?.toc.orEmpty()) { i, entry ->
+                        val current = i == here
+                        // Parts in full, their sections indented and smaller under them.
                         Text(
                             entry.title,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                            color = if (current) colors.primary else colors.onSurface,
-                            modifier = Modifier.fillMaxWidth().clickable { toc = false; model.openToc(entry) }.padding(vertical = 10.dp),
+                            style = if (entry.level == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (current) FontWeight.Bold else if (entry.level == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (current) colors.primary else if (entry.level == 0) colors.onSurface else colors.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().clickable { toc = false; model.openToc(entry) }
+                                .padding(start = (16 * entry.level.coerceAtMost(3)).dp, top = if (entry.level == 0) 12.dp else 7.dp, bottom = if (entry.level == 0) 6.dp else 7.dp),
                         )
                     }
                 }
@@ -351,6 +357,12 @@ internal class Bridge(private val model: BookReaderModel) {
         main.post { model.rememberPlace() }
     }
 
+    /** The table-of-contents section reached in the part ("" before the first one). */
+    @JavascriptInterface
+    fun section(id: String) {
+        main.post { model.onSection(id.ifEmpty { null }) }
+    }
+
     @JavascriptInterface
     fun next() {
         main.post { model.next() }
@@ -434,6 +446,7 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
         .put("start", if (path == epub.spine.getOrNull(model.index)) model.start.toDouble() else 0.0)
         .put("last", path == epub.spine.last())
         .put("anchor", if (path == epub.spine.getOrNull(model.index)) model.anchor else null)
+        .put("sections", org.json.JSONArray(epub.sectionIds(epub.spine.indexOf(path))))
     return """
 (function () {
   var c = $config;
@@ -470,6 +483,22 @@ private fun script(model: BookReaderModel, path: String, epub: Epub): String {
     if (c.paged) { var n = count(); fraction = n > 1 ? page / (n - 1) : 1; }
     else { var max = se.scrollHeight - window.innerHeight; fraction = max > 0 ? se.scrollTop / max : 1; }
     if (isFinite(fraction)) Grimoire.position(fraction);
+    section();
+  }
+  // The last table-of-contents section reached: begun on this page or before, or in the top third.
+  var reached = null;
+  function section() {
+    var ids = c.sections || [], found = '';
+    for (var i = 0; i < ids.length; i++) {
+      var el = target(ids[i]);
+      if (!el) continue;
+      var r = el.getBoundingClientRect();
+      if (c.paged) {
+        var x = r.left - flow.getBoundingClientRect().left + flow.scrollLeft;
+        if (Math.floor((x + 1) / width) <= page) found = ids[i];
+      } else if (r.top <= window.innerHeight / 3) found = ids[i];
+    }
+    if (found !== reached) { reached = found; Grimoire.section(found); }
   }
   // A link's target inside the part (a note, a section of the table of contents).
   function target(id) {

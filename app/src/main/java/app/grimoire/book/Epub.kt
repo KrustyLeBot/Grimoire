@@ -10,8 +10,11 @@ import java.io.InputStream
 import java.net.URI
 import java.util.zip.ZipFile
 
-/** One entry of the table of contents; [path] is a zip path, [fragment] an anchor inside it. */
-data class TocEntry(val title: String, val path: String, val fragment: String?)
+/**
+ * One entry of the table of contents; [path] is a zip path, [fragment] an anchor inside it,
+ * [level] 0 for a part or chapter, 1 for a section inside it, and so on.
+ */
+data class TocEntry(val title: String, val path: String, val fragment: String?, val level: Int = 0)
 
 /**
  * An EPUB (2 or 3) opened in place: its metadata, reading order (spine) and table of contents.
@@ -95,12 +98,53 @@ class Epub(file: File) : Closeable {
 
     fun exists(path: String) = zip.getEntry(path) != null
 
-    /** Title of the table-of-contents entry a spine item falls under. */
-    fun chapterTitle(spineIndex: Int): String? {
-        val byPath = toc.associateBy { it.path }
-        for (i in spineIndex downTo 0) byPath[spine[i]]?.let { return it.title }
+    /** Title of the table-of-contents entry a spine item falls under (its own first entry, not a section's). */
+    fun chapterTitle(spineIndex: Int): String? = sectionAt(spineIndex, null)?.let { toc[it].title }
+
+    /**
+     * The table-of-contents entry being read, as an index in [toc]: in part [spineIndex], the
+     * section [fragment] (the last one reached, as the page reports it), else the part's own
+     * entry; a part without entry (notes, an untitled page) falls under the chapter before it.
+     */
+    fun sectionAt(spineIndex: Int, fragment: String?): Int? {
+        val path = spine.getOrNull(spineIndex) ?: return null
+        if (fragment != null) toc.indexOfFirst { it.path == path && it.fragment == fragment }.takeIf { it >= 0 }?.let { return it }
+        toc.indexOfFirst { it.path == path && it.fragment == null }.takeIf { it >= 0 }?.let { return it }
+        toc.indexOfFirst { it.path == path }.takeIf { it >= 0 }?.let { first ->
+            // Only sections, none reached yet: the chapter holding them when it comes just before, else the first.
+            return if (first > 0 && toc[first - 1].level < toc[first].level) first - 1 else first
+        }
+        for (i in spineIndex - 1 downTo 0) {
+            val last = toc.indexOfLast { it.path == spine[i] }
+            if (last >= 0) return top(last)
+        }
         return null
     }
+
+    /** The entry and the ones it is inside, outermost first: "Chapitre", "Section". */
+    fun trail(tocIndex: Int): List<TocEntry> {
+        val out = mutableListOf(toc[tocIndex])
+        var level = toc[tocIndex].level
+        for (i in tocIndex - 1 downTo 0) {
+            if (level == 0) break
+            if (toc[i].level < level) {
+                out.add(0, toc[i])
+                level = toc[i].level
+            }
+        }
+        return out
+    }
+
+    /** The outermost entry holding [tocIndex]. */
+    private fun top(tocIndex: Int): Int {
+        var i = tocIndex
+        while (i > 0 && toc[i].level > 0) i--
+        return i
+    }
+
+    /** The sections of part [spineIndex] the page reports reaching (ids, in table-of-contents order). */
+    fun sectionIds(spineIndex: Int): List<String> =
+        toc.filter { it.path == spine.getOrNull(spineIndex) }.mapNotNull { it.fragment }.distinct()
 
     override fun close() = zip.close()
 
@@ -110,7 +154,11 @@ class Epub(file: File) : Closeable {
         val doc = Jsoup.parse(read(path) ?: return emptyList())
         val nav = doc.select("nav").firstOrNull { it.attr("epub:type") == "toc" } ?: doc.select("nav").firstOrNull() ?: return emptyList()
         val dir = path.substringBeforeLast('/', "")
-        return nav.select("a[href]").mapNotNull { a -> entry(a.text(), dir, a.attr("href")) }
+        // Nested lists make sections: the level is how deep the link sits.
+        return nav.select("a[href]").mapNotNull { a ->
+            val depth = a.parents().takeWhile { it !== nav }.count { it.tagName().equals("ol", true) || it.tagName().equals("ul", true) }
+            entry(a.text(), dir, a.attr("href"), (depth - 1).coerceAtLeast(0))
+        }
     }
 
     private fun ncxToc(path: String): List<TocEntry> {
@@ -119,13 +167,13 @@ class Epub(file: File) : Closeable {
         return doc.getElementsByTag("navPoint").mapNotNull { p ->
             val label = p.children().firstOrNull { local(it) == "navLabel" }?.text().orEmpty()
             val src = p.children().firstOrNull { local(it) == "content" }?.attr("src").orEmpty()
-            entry(label, dir, src)
+            entry(label, dir, src, p.parents().count { local(it) == "navPoint" })
         }
     }
 
-    private fun entry(title: String, dir: String, href: String): TocEntry? {
+    private fun entry(title: String, dir: String, href: String, level: Int): TocEntry? {
         if (href.isBlank() || title.isBlank()) return null
-        return TocEntry(title.trim(), resolve(dir, href.substringBefore('#')), href.substringAfter('#', "").ifEmpty { null })
+        return TocEntry(title.trim(), resolve(dir, href.substringBefore('#')), href.substringAfter('#', "").ifEmpty { null }, level)
     }
 
     companion object {

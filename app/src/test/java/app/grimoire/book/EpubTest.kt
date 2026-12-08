@@ -95,4 +95,36 @@ class EpubTest {
             assertEquals("cover.png", e.coverPath)
         }
     }
+
+    @Test
+    fun sectionsOfTheTableOfContents() {
+        val opf = """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Parties</dc:title></metadata>
+            <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>
+            <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/><itemref idref="n"/><itemref idref="b"/></spine></package>"""
+        val nav = """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <nav epub:type="toc"><ol><li><a href="a.xhtml">Un</a><ol><li><a href="a.xhtml#s1">Un.1</a></li>
+            <li><a href="a.xhtml#s2">Un.2</a></li></ol></li><li><a href="b.xhtml#t">Deux</a><ol>
+            <li><a href="b.xhtml#t1">Deux.1</a></li></ol></li></ol></nav>
+            <nav epub:type="page-list"><ol><li><a href="a.xhtml#p1">1</a></li></ol></nav></body></html>"""
+        Epub(epub(mapOf("META-INF/container.xml" to container, "OEBPS/content.opf" to opf, "OEBPS/nav.xhtml" to nav,
+            "OEBPS/a.xhtml" to "<html/>", "OEBPS/notes.xhtml" to "<html/>", "OEBPS/b.xhtml" to "<html/>"))).use { e ->
+            assertEquals(listOf("Un" to 0, "Un.1" to 1, "Un.2" to 1, "Deux" to 0, "Deux.1" to 1), e.toc.map { it.title to it.level })
+            assertEquals(listOf("s1", "s2"), e.sectionIds(0))
+            assertEquals(emptyList<String>(), e.sectionIds(1))
+            assertEquals(listOf("t", "t1"), e.sectionIds(2))
+            assertEquals(0, e.sectionAt(0, null))
+            assertEquals(2, e.sectionAt(0, "s2"))
+            assertEquals(0, e.sectionAt(0, "nope"))
+            assertEquals(0, e.sectionAt(1, null)) // the notes after a part belong to its chapter
+            assertEquals(3, e.sectionAt(2, null))
+            assertEquals(4, e.sectionAt(2, "t1"))
+            assertEquals(listOf("Un", "Un.2"), e.trail(2).map { it.title })
+            assertEquals(listOf("Deux"), e.trail(3).map { it.title })
+            assertEquals("Un", e.chapterTitle(0))
+            assertEquals("Deux", e.chapterTitle(2))
+        }
+    }
 }

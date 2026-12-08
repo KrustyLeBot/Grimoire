@@ -107,6 +107,7 @@ class BookReaderScreen(QWidget):
         last = self.ctrl.progress(self.key).last
         self.index = 0
         self.start = self.fraction = 0.0
+        self.section: str | None = None  # the table-of-contents section the page reports having reached
         self.anchor: str | None = None  # the id the part being loaded opens at (a note, a section)
         self.returns: list[tuple[int, float]] = []  # where links of the book were followed from, latest last
         self.weights: list[int] = []  # text amount of each part: the progress counts pages rather than parts
@@ -125,6 +126,7 @@ class BookReaderScreen(QWidget):
         self.title = w.label(item.title if item else "", wrap=False)
         self.title.setStyleSheet("font-weight: 600;")
         self.part = w.label("", "hint", wrap=False)
+        self.part.setMinimumWidth(1)  # a long "Chapitre › Section" is cut rather than widening the window
         names.addWidget(self.title)
         names.addWidget(self.part)
         row.addLayout(names, 1)
@@ -214,7 +216,8 @@ class BookReaderScreen(QWidget):
     def script(self, path: str) -> str:
         start = self.start if self.epub and path == self.epub.spine[self.index] else 0.0
         anchor = self.anchor if self.epub and path == self.epub.spine[self.index] else None
-        return book_page.script(self.paged, start, path == self.epub.spine[-1], anchor=anchor)
+        return book_page.script(self.paged, start, path == self.epub.spine[-1], anchor=anchor,
+                                sections=self.epub.section_ids(self.epub.spine.index(path)) if self.epub and path in self.epub.spine else None)
 
     def load(self) -> None:
         self.page.setBackgroundColor(QColor(self.colors()[0]))
@@ -234,6 +237,11 @@ class BookReaderScreen(QWidget):
             self.previous()
         elif kind == "link":
             self.remember_place()
+        elif kind == "section":
+            section = m.get("id") or None
+            if section != self.section:
+                self.section = section
+                self._save()
         elif kind == "tap" and self.paged:
             x = float(m.get("x") or 0.5)
             if x < 0.3:
@@ -251,6 +259,7 @@ class BookReaderScreen(QWidget):
         if not self.epub or not 0 <= index < len(self.epub.spine):
             return
         self.index, self.start, self.fraction, self.anchor = index, at, at, anchor
+        self.section = anchor if anchor in self.epub.section_ids(index) else None
         self._save()
         self.load()
 
@@ -313,12 +322,29 @@ class BookReaderScreen(QWidget):
         if not self.epub or not self.epub.toc:
             return
         menu = QMenu(self)
-        current = self.epub.spine[self.index]
-        for entry in self.epub.toc:
-            action = menu.addAction(entry.title, lambda e=entry: self.open_path(e.path, e.fragment, always=True))
+        here = self._toc_index()
+        chosen = None
+        for i, entry in enumerate(self.epub.toc):
+            # Parts in bold, their sections indented under them.
+            action = menu.addAction("      " * min(entry.level, 3) + entry.title,
+                                    lambda e=entry: self.open_path(e.path, e.fragment, always=True))
             action.setCheckable(True)
-            action.setChecked(entry.path == current and not entry.fragment)
-        menu.exec(self.cursor().pos())
+            action.setChecked(i == here)
+            if entry.level == 0:
+                font = action.font()
+                font.setBold(True)
+                action.setFont(font)
+            if i == here:
+                chosen = action
+        menu.exec(self.cursor().pos(), chosen)
+
+    def _toc_index(self) -> int | None:
+        return self.epub.section_at(self.index, self.section) if self.epub else None
+
+    def _place(self) -> str:
+        """Where the reader is, from the chapter down: "Chapitre › Section"."""
+        i = self._toc_index()
+        return " › ".join(e.title for e in self.epub.trail(i)) if i is not None else f"Partie {self.index + 1}"
 
     # ---- position ----
 
@@ -341,7 +367,8 @@ class BookReaderScreen(QWidget):
     def _save(self) -> None:
         if not self.epub:
             return
-        title = self.epub.chapter_title(self.index) or f"Partie {self.index + 1}"
+        i = self._toc_index()
+        title = self.epub.toc[i].title if i is not None else f"Partie {self.index + 1}"
         whole = int(self._overall() * 1000) if len(self.weights) == len(self.epub.spine) else None
         self.app.store.update(ops.book_position(self.key, self.index, title, int(self.fraction * 1000), len(self.epub.spine), whole),
                               persist=False)
@@ -353,10 +380,11 @@ class BookReaderScreen(QWidget):
         if not self.epub:
             return
         n = len(self.epub.spine)
-        self.part.setText(self.epub.chapter_title(self.index) or f"Partie {self.index + 1}")
+        place = self._place()
+        self.part.setText(place)
+        self.part.setToolTip(place)
         read = self._read()
-        self.percent.setText(f"Lu · 100 % · partie {self.index + 1} / {n}" if read else
-                             f"{int(self._overall() * 100)} % · partie {self.index + 1} / {n}")
+        self.percent.setText("Lu · 100 % du livre" if read else f"{int(self._overall() * 100)} % du livre")
         self.progress.setValue(1000 if read else int(self._overall() * 1000))
         self.read_button.setText("Lu ✓" if read else "Marquer comme lu")
         self.read_button.setToolTip("Marquer comme non lu" if read else "Le livre passe à 100 % et dans Terminés")

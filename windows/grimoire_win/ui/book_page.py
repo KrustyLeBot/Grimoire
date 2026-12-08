@@ -59,6 +59,7 @@ var Grimoire = {
   next: function () { this.send({t: 'next'}); },
   prev: function () { this.send({t: 'prev'}); },
   link: function () { this.send({t: 'link'}); },
+  section: function (id) { this.send({t: 'section', id: id}); },
   tap: function (x) { this.send({t: 'tap', x: x}); }
 };
 """
@@ -100,6 +101,22 @@ SCRIPT = r"""
     if (c.paged) { var n = count(); fraction = n > 1 ? page / (n - 1) : 1; }
     else { var max = se.scrollHeight - window.innerHeight; fraction = max > 0 ? se.scrollTop / max : 1; }
     if (isFinite(fraction)) Grimoire.position(fraction);
+    section();
+  }
+  // The last table-of-contents section reached: begun on this page or before, or in the top third.
+  var reached = null;
+  function section() {
+    var ids = c.sections || [], found = '';
+    for (var i = 0; i < ids.length; i++) {
+      var el = target(ids[i]);
+      if (!el) continue;
+      var r = el.getBoundingClientRect();
+      if (c.paged) {
+        var x = r.left - flow.getBoundingClientRect().left + flow.scrollLeft;
+        if (Math.floor((x + 1) / width) <= page) found = ids[i];
+      } else if (r.top <= window.innerHeight / 3) found = ids[i];
+    }
+    if (found !== reached) { reached = found; Grimoire.section(found); }
   }
   // A link's target inside the part (a note, a section of the table of contents).
   function target(id) {
@@ -193,7 +210,10 @@ SCRIPT = r"""
 """
 
 
-def script(paged: bool, start: float, last: bool, max_width: int = 820, anchor: str | None = None) -> str:
-    """anchor: the id to open the part at (a note, a section), rather than at start."""
-    config = json.dumps({"paged": paged, "start": start, "last": last, "maxWidth": max_width, "anchor": anchor})
+def script(paged: bool, start: float, last: bool, max_width: int = 820, anchor: str | None = None,
+           sections: list[str] | None = None) -> str:
+    """anchor: the id to open the part at (a note, a section), rather than at start.
+    sections: the table-of-contents ids in the part, reported back as they are reached."""
+    config = json.dumps({"paged": paged, "start": start, "last": last, "maxWidth": max_width, "anchor": anchor,
+                         "sections": sections or []})
     return BRIDGE + SCRIPT.replace("__CONFIG__", config)

@@ -241,3 +241,36 @@ def test_progress_counts_pages_rather_than_parts(tmp_path):
                                 "OEBPS/Text/chap2.xhtml": "<html><body><p>" + "mot " * 1000 + "</p></body></html>"})
     with Epub(epub) as e:
         assert e.text_weights() == [MIN_WEIGHT, len(("mot " * 1000).strip())]
+
+
+def test_sections_of_the_table_of_contents(tmp_path):
+    opf = """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Parties</dc:title></metadata>
+      <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+      <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>
+      <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>
+      <spine><itemref idref="a"/><itemref idref="n"/><itemref idref="b"/></spine></package>"""
+    nav = """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+      <nav epub:type="toc"><ol><li><a href="a.xhtml">Un</a><ol><li><a href="a.xhtml#s1">Un.1</a></li>
+      <li><a href="a.xhtml#s2">Un.2</a></li></ol></li><li><a href="b.xhtml#t">Deux</a><ol>
+      <li><a href="b.xhtml#t1">Deux.1</a></li></ol></li></ol></nav>
+      <nav epub:type="page-list"><ol><li><a href="a.xhtml#p1">1</a></li></ol></nav></body></html>"""
+    path = make_epub(tmp_path, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": opf, "OEBPS/nav.xhtml": nav,
+                                "OEBPS/a.xhtml": "<html/>", "OEBPS/notes.xhtml": "<html/>", "OEBPS/b.xhtml": "<html/>"})
+    with Epub(path) as e:
+        assert [(t.title, t.level) for t in e.toc] == [("Un", 0), ("Un.1", 1), ("Un.2", 1), ("Deux", 0), ("Deux.1", 1)]
+        assert e.section_ids(0) == ["s1", "s2"] and e.section_ids(1) == [] and e.section_ids(2) == ["t", "t1"]
+        assert e.section_at(0, None) == 0 and e.section_at(0, "s2") == 2 and e.section_at(0, "nope") == 0
+        assert e.section_at(1, None) == 0  # the notes after a part belong to its chapter
+        assert e.section_at(2, None) == 3 and e.section_at(2, "t1") == 4
+        assert [t.title for t in e.trail(2)] == ["Un", "Un.2"] and [t.title for t in e.trail(3)] == ["Deux"]
+        assert e.chapter_title(0) == "Un" and e.chapter_title(2) == "Deux"
+
+    ncx = """<?xml version="1.0"?><ncx><navMap><navPoint id="a"><navLabel><text>Un</text></navLabel><content src="a.xhtml"/>
+      <navPoint id="b"><navLabel><text>Un.1</text></navLabel><content src="a.xhtml#s1"/></navPoint></navPoint></navMap></ncx>"""
+    opf2 = opf.replace('<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+                       '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>').replace("<spine>", '<spine toc="ncx">')
+    path = make_epub(tmp_path, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": opf2, "OEBPS/toc.ncx": ncx,
+                                "OEBPS/a.xhtml": "<html/>", "OEBPS/notes.xhtml": "<html/>", "OEBPS/b.xhtml": "<html/>"}, "ncx.epub")
+    with Epub(path) as e:
+        assert [(t.title, t.level) for t in e.toc] == [("Un", 0), ("Un.1", 1)]

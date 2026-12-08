@@ -47,7 +47,21 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         private set
 
     val title get() = app.store.data.value.library.firstOrNull { it.key == key }?.title ?: epub?.title.orEmpty()
-    val chapterTitle get() = epub?.chapterTitle(index) ?: "Partie ${index + 1}"
+    /** The section the page reports having reached in the current part (a table-of-contents anchor). */
+    var section by mutableStateOf<String?>(null)
+        private set
+    /** The table-of-contents entry being read, as an index in its list. */
+    val tocIndex: Int? get() = epub?.sectionAt(index, section)
+    /** Where the reader is, from the chapter down: "Chapitre › Section". */
+    val place: String get() = tocIndex?.let { i -> epub?.trail(i)?.joinToString(" › ") { it.title } } ?: "Partie ${index + 1}"
+    /** The deepest entry's title, saved as the position's name (history, library). */
+    val chapterTitle get() = tocIndex?.let { epub?.toc?.get(it)?.title } ?: "Partie ${index + 1}"
+
+    fun onSection(id: String?) {
+        if (id == section) return
+        section = id
+        save()
+    }
     val count get() = epub?.spine?.size ?: 0
     /** Text amount of each part: the progress counts pages rather than parts. */
     private var weights: List<Int> = emptyList()
@@ -88,6 +102,7 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
         index = i
         start = at
         anchor = target
+        section = target?.takeIf { it in epub?.sectionIds(i).orEmpty() }
         fraction = at
         generation++
         save()
