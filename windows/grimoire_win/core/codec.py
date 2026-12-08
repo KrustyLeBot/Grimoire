@@ -86,6 +86,8 @@ def encode_progress(progress: tuple[tuple[str, SeriesProgress], ...]) -> str:
         if p.last:
             o["last"] = {"chapter": p.last.chapter, "name": p.last.chapter_name, "page": p.last.page,
                          "pages": p.last.pages, "at": p.last.at}
+            if p.last.overall is not None:
+                o["last"]["overall"] = p.last.overall
         series[key] = o
     return _dump({"series": series})
 
@@ -97,7 +99,8 @@ def decode_progress(text: str) -> tuple[tuple[str, SeriesProgress], ...]:
         out.append((key, SeriesProgress(
             read=tuple((k, int(v)) for k, v in (o.get("read") or {}).items()),
             last=LastRead(str(last["chapter"]), last.get("name", ""), int(last.get("page") or 0), int(last.get("pages") or 0),
-                          int(last.get("at") or 0)) if last else None,
+                          int(last.get("at") or 0), int(last["overall"]) if last.get("overall") is not None else None)
+            if last else None,
             mode=o.get("mode") or None,
             pages=tuple((k, int(v)) for k, v in (o.get("pages") or {}).items()),
         )))

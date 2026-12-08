@@ -20,6 +20,15 @@ data class TocEntry(val title: String, val path: String, val fragment: String?)
 class Epub(file: File) : Closeable {
     private val zip = ZipFile(file)
 
+    /**
+     * How much each spine item weighs in the book, close to its number of pages: its text length,
+     * at least a page's worth (a cover, a title page, an image).
+     */
+    fun textWeights(): List<Int> = spine.map { path ->
+        val text = runCatching { open(path)?.use { Chapter.decode(it.readBytes()) } }.getOrNull().orEmpty()
+        textLength(text).coerceAtLeast(MIN_WEIGHT)
+    }
+
     val title: String
     val authors: List<String>
     val language: String?
@@ -120,6 +129,17 @@ class Epub(file: File) : Closeable {
     }
 
     companion object {
+        /** About a page of text on a phone: what an image or a title page counts for. */
+        const val MIN_WEIGHT = 600
+
+        private val TAGS = Regex("<[^>]*>")
+        private val HEAD = Regex("<head\\b[\\s\\S]*?</head\\s*>", RegexOption.IGNORE_CASE)
+        private val SPACES = Regex("\\s+")
+
+        /** Characters of text in a chapter's markup (head, tags and extra spaces left out). */
+        fun textLength(markup: String): Int =
+            TAGS.replace(HEAD.replace(markup, " "), " ").replace(SPACES, " ").trim().length
+
         private fun xml(text: String): Document = Jsoup.parse(text, "", Parser.xmlParser())
 
         private fun local(e: Element) = e.tagName().substringAfter(':')

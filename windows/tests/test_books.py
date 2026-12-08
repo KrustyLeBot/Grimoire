@@ -220,3 +220,24 @@ def test_reader_page_opens_at_an_anchor_and_keeps_note_calls_small():
     assert '"anchor": null' in book_page.script(True, 0.0, False)
     # The reader's sizes must not blow up the book's note calls (they rose to a line of their own).
     assert 'a[role~="doc-noteref"]' in book_page.css("#fff", "#000", "#00f", 18, True)
+
+
+def test_progress_counts_pages_rather_than_parts(tmp_path):
+    from grimoire_win.books.epub import MIN_WEIGHT, text_length
+    from grimoire_win.books.store import overall
+    from grimoire_win.core import codec
+    from grimoire_win.core.model import SeriesProgress
+    assert text_length("<html><head><title>T</title></head><body><p>Un  <b>deux</b></p>\n<p>trois</p></body></html>") == len("Un deux trois")
+    # A cover (one page) then a long chapter: halfway through the chapter is far more than halfway through the book's parts.
+    weights = [MIN_WEIGHT, 9 * MIN_WEIGHT]
+    assert overall(weights, 1, 0.5) == pytest.approx(0.55)
+    assert overall(weights, 0, 1.0) == pytest.approx(0.1)
+    assert overall([], 0, 0.5) == 0.0
+    assert percent(LastRead("1", "x", 500, 2, 0, 550)) == 55
+    p = (("files:x", SeriesProgress(last=LastRead("1", "x", 500, 2, 7, 550))),)
+    assert codec.decode_progress(codec.encode_progress(p)) == p
+    epub = make_epub(tmp_path, {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": OPF3, "OEBPS/nav.xhtml": NAV,
+                                "OEBPS/Text/chap 1.xhtml": "<html><body><p>court</p></body></html>",
+                                "OEBPS/Text/chap2.xhtml": "<html><body><p>" + "mot " * 1000 + "</p></body></html>"})
+    with Epub(epub) as e:
+        assert e.text_weights() == [MIN_WEIGHT, len(("mot " * 1000).strip())]

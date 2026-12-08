@@ -109,6 +109,7 @@ class BookReaderScreen(QWidget):
         self.start = self.fraction = 0.0
         self.anchor: str | None = None  # the id the part being loaded opens at (a note, a section)
         self.returns: list[tuple[int, float]] = []  # where links of the book were followed from, latest last
+        self.weights: list[int] = []  # text amount of each part: the progress counts pages rather than parts
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -131,6 +132,9 @@ class BookReaderScreen(QWidget):
         self.return_button.setToolTip("Revenir où tu étais avant de suivre le lien (Retour arrière)")
         self.return_button.hide()
         row.addWidget(self.return_button)
+        # Read to 100 %: for a book whose last pages (index, glossary…) will not be read.
+        self.read_button = w.button("Marquer comme lu", "outlined", self._toggle_read)
+        row.addWidget(self.read_button)
         row.addWidget(w.tool("toc", "Table des matières", self._toc))
         root.addWidget(top)
 
@@ -185,6 +189,7 @@ class BookReaderScreen(QWidget):
         _install().reader = self
         try:
             self.epub = Epub(self.app.books.file(book_id))
+            self.weights = self.epub.text_weights()
         except Exception as e:  # noqa: BLE001 - shown in the page
             self.view.setHtml(f"<p style='font: 12pt sans-serif; padding: 2em'>Livre illisible : {e}</p>")
             return
@@ -319,13 +324,27 @@ class BookReaderScreen(QWidget):
 
     def _overall(self) -> float:
         n = len(self.epub.spine) if self.epub else 0
+        if n and len(self.weights) == n:
+            return books.overall(self.weights, self.index, self.fraction)
         return (self.index + self.fraction) / n if n else 0.0
+
+    def _read(self) -> bool:
+        return books.READ in self.ctrl.progress(self.key).read_ids
+
+    def _toggle_read(self) -> None:
+        if self._read():
+            self.app.store.update(ops.mark_unread(self.key, [books.READ]))
+        else:
+            self.app.store.update(ops.mark_read(self.key, [books.READ]))
+        self._status()
 
     def _save(self) -> None:
         if not self.epub:
             return
         title = self.epub.chapter_title(self.index) or f"Partie {self.index + 1}"
-        self.app.store.update(ops.book_position(self.key, self.index, title, int(self.fraction * 1000), len(self.epub.spine)), persist=False)
+        whole = int(self._overall() * 1000) if len(self.weights) == len(self.epub.spine) else None
+        self.app.store.update(ops.book_position(self.key, self.index, title, int(self.fraction * 1000), len(self.epub.spine), whole),
+                              persist=False)
         if self.index == len(self.epub.spine) - 1 and self.fraction >= 0.98 and books.READ not in self.ctrl.progress(self.key).read_ids:
             self.app.store.update(ops.mark_read(self.key, [books.READ]))
         self._status()
@@ -335,8 +354,12 @@ class BookReaderScreen(QWidget):
             return
         n = len(self.epub.spine)
         self.part.setText(self.epub.chapter_title(self.index) or f"Partie {self.index + 1}")
-        self.percent.setText(f"{int(self._overall() * 100)} % · partie {self.index + 1} / {n}")
-        self.progress.setValue(int(self._overall() * 1000))
+        read = self._read()
+        self.percent.setText(f"Lu · 100 % · partie {self.index + 1} / {n}" if read else
+                             f"{int(self._overall() * 100)} % · partie {self.index + 1} / {n}")
+        self.progress.setValue(1000 if read else int(self._overall() * 1000))
+        self.read_button.setText("Lu ✓" if read else "Marquer comme lu")
+        self.read_button.setToolTip("Marquer comme non lu" if read else "Le livre passe à 100 % et dans Terminés")
         self.prev.setEnabled(self.index > 0)
         self.next.setEnabled(self.index < n - 1)
 

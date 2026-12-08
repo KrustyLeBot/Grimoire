@@ -80,6 +80,17 @@ class BookInfoTest {
     }
 
     @Test
+    fun progressCountsPagesRatherThanParts() {
+        assertEquals("Un deux trois".length, Epub.textLength("<html><head><title>T</title></head><body><p>Un  <b>deux</b></p>\n<p>trois</p></body></html>"))
+        val weights = listOf(Epub.MIN_WEIGHT, 9 * Epub.MIN_WEIGHT)
+        assertEquals(0.55f, Books.overall(weights, 1, 0.5f), 0.0001f)
+        assertEquals(0.1f, Books.overall(weights, 0, 1f), 0.0001f)
+        assertEquals(0f, Books.overall(emptyList(), 0, 0.5f), 0f)
+        assertEquals(55, Books.percent(app.grimoire.data.LastRead("1", "x", 500, 2, 0, 550)))
+        assertEquals(37, Books.percent(app.grimoire.data.LastRead("1", "x", 500, 4, 0)))
+    }
+
+    @Test
     fun fileNames() {
         assertEquals("Le Petit Prince - Antoine de Saint-Exupéry", Books.baseName("Le Petit Prince", listOf("Antoine de Saint-Exupéry", "X")))
         assertEquals("Tome 1 Le début - A. B", Books.baseName(" Tome 1 : Le début? ", listOf("A. B.")))

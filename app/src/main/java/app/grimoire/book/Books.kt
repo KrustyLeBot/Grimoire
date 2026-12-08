@@ -248,8 +248,20 @@ class Books(private val context: Context, private val http: Http, private val st
             return parts.joinToString(" - ").take(120).trim().trimEnd('.')
         }
 
+        /**
+         * Where [fraction] of part [index] is in the whole book, 0..1: each part weighs its amount of
+         * text ([Epub.textWeights]), so a long chapter counts for more than a title page.
+         */
+        fun overall(weights: List<Int>, index: Int, fraction: Float): Float {
+            val total = weights.sum()
+            if (total <= 0 || index !in weights.indices) return 0f
+            val before = weights.take(index).sum()
+            return ((before + fraction.coerceIn(0f, 1f) * weights[index]) / total).coerceIn(0f, 1f)
+        }
+
         /** How far into the book a position is, in percent. */
         fun percent(last: app.grimoire.data.LastRead): Int {
+            last.overall?.let { return (it / 10).coerceIn(0, 100) }
             val index = last.chapter.toIntOrNull() ?: return 0
             return if (last.pages <= 0) 0 else (((index + last.page / 1000f) / last.pages) * 100).toInt().coerceIn(0, 100)
         }

@@ -67,8 +67,10 @@ def describe_series(key: str, title: str, cover: str | None) -> Op:
                                               for i in d.library))
 
 
-def book_position(key: str, index: int, title: str, permille: int, count: int, now: int | None = None) -> Op:
-    return lambda d: _with_progress(d, key, lambda p: replace(p, last=LastRead(str(index), title, permille, count, now or now_ms())))
+def book_position(key: str, index: int, title: str, permille: int, count: int, overall: int | None = None,
+                  now: int | None = None) -> Op:
+    return lambda d: _with_progress(d, key, lambda p: replace(
+        p, last=LastRead(str(index), title, permille, count, now or now_ms(), overall)))
 
 
 def remove_from_library(key: str) -> Op:

@@ -67,6 +67,7 @@ object Codec {
                     .put("last", p.last?.let {
                         JSONObject().put("chapter", it.chapter).put("name", it.chapterName).put("page", it.page)
                             .put("pages", it.pages).put("at", it.at)
+                            .apply { if (it.overall != null) put("overall", it.overall) }
                     }),
             )
         }
@@ -84,7 +85,10 @@ object Codec {
                 pages = pages?.keys()?.asSequence()?.associateWith { pages.getInt(it) }.orEmpty(),
                 mode = o.optString("mode").ifBlank { null },
                 last = o.optJSONObject("last")?.let {
-                    LastRead(it.getString("chapter"), it.optString("name"), it.optInt("page"), it.optInt("pages"), it.optLong("at"))
+                    LastRead(
+                        it.getString("chapter"), it.optString("name"), it.optInt("page"), it.optInt("pages"), it.optLong("at"),
+                        if (it.has("overall")) it.optInt("overall") else null,
+                    )
                 },
             )
         }

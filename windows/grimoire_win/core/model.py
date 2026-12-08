@@ -68,12 +68,15 @@ class LibraryItem:
 
 @dataclass(frozen=True)
 class LastRead:
-    """Where reading stopped. For a book: chapter = spine index, page = thousandths, pages = spine length."""
+    """Where reading stopped. For a book: chapter = spine index, page = thousandths, pages = spine length,
+    overall = position in the whole book in thousandths, each part weighing its amount of text (older entries:
+    None)."""
     chapter: str
     chapter_name: str
     page: int
     pages: int
     at: int
+    overall: int | None = None
 
 
 @dataclass(frozen=True)

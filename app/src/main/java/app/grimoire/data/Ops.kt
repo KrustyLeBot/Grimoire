@@ -41,8 +41,8 @@ object Ops {
         })
     }
 
-    fun bookPosition(key: String, index: Int, title: String, permille: Int, count: Int, now: Long = System.currentTimeMillis()): (AppData) -> AppData = { d ->
-        d.withProgress(key) { it.copy(last = LastRead(index.toString(), title, permille, count, now)) }
+    fun bookPosition(key: String, index: Int, title: String, permille: Int, count: Int, overall: Int? = null, now: Long = System.currentTimeMillis()): (AppData) -> AppData = { d ->
+        d.withProgress(key) { it.copy(last = LastRead(index.toString(), title, permille, count, now, overall)) }
     }
 
     fun removeFromLibrary(key: String): (AppData) -> AppData = { d -> d.copy(library = d.library.filterNot { it.key == key }) }
