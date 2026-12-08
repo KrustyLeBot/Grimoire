@@ -183,4 +183,11 @@ nothing and fails. The app updates itself from that release (suite kit).
   to; after following one, "Retour au texte" (and Back on Android, Backspace on Windows) goes back to
   the place it was clicked from. On Android a see-through round button (bottom left by default, dragged anywhere, kept per
   phone) shows the menu like a tap in the middle of the page, without turning a page.
+- **Parts and sections**: the table of contents keeps its nesting (`level` from the nav's nested
+  lists or the NCX's nested navPoints; the page-list nav is ignored): parts in bold, sections
+  indented under them, the one being read highlighted, and a section opens at its own heading. The
+  page reports the last section reached (its heading on the current page or before, or in the top
+  third when scrolling); the top bar shows "Chapitre › Section" and the position is saved under the
+  section's name. A part with no entry of its own (notes after a chapter) counts as the chapter
+  before it. The bottom bar shows the progress in the whole book ("x % du livre").
 

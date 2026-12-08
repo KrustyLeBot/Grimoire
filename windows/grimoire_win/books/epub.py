@@ -30,6 +30,7 @@ class TocEntry:
     title: str
     path: str
     fragment: str | None
+    level: int = 0  # 0 for a part or chapter, 1 for a section inside it, and so on
 
 
 MIN_WEIGHT = 600  # about a page of text on a phone: what an image or a title page counts for (as on Android)
@@ -146,13 +147,49 @@ class Epub:
         return data.decode("utf-8", "replace") if data is not None else None
 
     def chapter_title(self, index: int) -> str | None:
-        by_path = {}
-        for e in self.toc:
-            by_path.setdefault(e.path, e)
-        for i in range(index, -1, -1):
-            if self.spine[i] in by_path:
-                return by_path[self.spine[i]].title
+        at = self.section_at(index, None)
+        return self.toc[at].title if at is not None else None
+
+    def section_at(self, index: int, fragment: str | None) -> int | None:
+        """The table-of-contents entry being read (an index in toc), in part [index] at section [fragment]."""
+        if not 0 <= index < len(self.spine):
+            return None
+        path = self.spine[index]
+        if fragment is not None:
+            hit = next((i for i, e in enumerate(self.toc) if e.path == path and e.fragment == fragment), None)
+            if hit is not None:
+                return hit
+        hit = next((i for i, e in enumerate(self.toc) if e.path == path and e.fragment is None), None)
+        if hit is not None:
+            return hit
+        first = next((i for i, e in enumerate(self.toc) if e.path == path), None)
+        if first is not None:
+            # Only sections, none reached yet: the chapter holding them when it comes just before, else the first.
+            return first - 1 if first > 0 and self.toc[first - 1].level < self.toc[first].level else first
+        for k in range(index - 1, -1, -1):
+            last = next((i for i in range(len(self.toc) - 1, -1, -1) if self.toc[i].path == self.spine[k]), None)
+            if last is not None:
+                while last > 0 and self.toc[last].level > 0:
+                    last -= 1
+                return last
         return None
+
+    def trail(self, toc_index: int) -> list[TocEntry]:
+        """The entry and the ones it is inside, outermost first: "Chapitre", "Section"."""
+        out = [self.toc[toc_index]]
+        level = self.toc[toc_index].level
+        for i in range(toc_index - 1, -1, -1):
+            if level == 0:
+                break
+            if self.toc[i].level < level:
+                out.insert(0, self.toc[i])
+                level = self.toc[i].level
+        return out
+
+    def section_ids(self, index: int) -> list[str]:
+        """The sections of part [index] the page reports reaching (ids, in table-of-contents order)."""
+        path = self.spine[index] if 0 <= index < len(self.spine) else None
+        return list(dict.fromkeys(e.fragment for e in self.toc if e.path == path and e.fragment))
 
     def text_weights(self) -> list[int]:
         """How much each spine item weighs in the book, close to its number of pages: its text length, at
@@ -173,10 +210,11 @@ class Epub:
     def __exit__(self, *exc):
         self.close()
 
-    def _entry(self, title: str, folder: str, href: str) -> TocEntry | None:
+    def _entry(self, title: str, folder: str, href: str, level: int = 0) -> TocEntry | None:
         if not href.strip() or not title.strip():
             return None
-        return TocEntry(" ".join(title.split()), resolve(folder, href), href.split("#", 1)[1] if "#" in href else None)
+        return TocEntry(" ".join(title.split()), resolve(folder, href), href.split("#", 1)[1] if "#" in href else None,
+                        level)
 
     def _nav_toc(self, path: str | None) -> list[TocEntry]:
         text = self._read(path) if path else None
@@ -188,7 +226,19 @@ class Epub:
         if nav is None:
             return []
         folder = posixpath.dirname(path)
-        return [e for e in (self._entry(a.get_text(), folder, a.get("href", "")) for a in nav.find_all("a")) if e]
+        out = []
+        for a in nav.find_all("a"):
+            # Nested lists make sections: the level is how deep the link sits.
+            depth = 0
+            for p in a.parents:
+                if p is nav:
+                    break
+                if p.name in ("ol", "ul"):
+                    depth += 1
+            e = self._entry(a.get_text(), folder, a.get("href", ""), max(0, depth - 1))
+            if e:
+                out.append(e)
+        return out
 
     def _ncx_toc(self, path: str | None) -> list[TocEntry]:
         text = self._read(path) if path else None
@@ -200,7 +250,8 @@ class Epub:
         for point in (t for t in doc.find_all(True) if _local(t) == "navpoint"):
             label = next((c for c in point.find_all(True, recursive=False) if _local(c) == "navlabel"), None)
             content = next((c for c in point.find_all(True, recursive=False) if _local(c) == "content"), None)
-            e = self._entry(label.get_text() if label else "", folder, content.get("src", "") if content else "")
+            level = sum(1 for p in point.parents if _local(p) == "navpoint")
+            e = self._entry(label.get_text() if label else "", folder, content.get("src", "") if content else "", level)
             if e:
                 out.append(e)
         return out
