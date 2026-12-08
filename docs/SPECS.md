@@ -164,8 +164,12 @@ nothing and fails. The app updates itself from that release (suite kit).
   URL and the edition's ISBNs go to `library.json` so every phone shows them. The EPUB's own cover
   is only a fallback on the phone that has the file.
 - **Progress**: in `progress.json` under `files:<id>`: `last.chapter` = spine index, `last.page` =
-  position in it in thousandths, `last.pages` = spine length; `read` holds `book` once finished
-  (automatically at the end, or by hand).
+  position in it in thousandths, `last.pages` = spine length, `last.overall` = position in the
+  whole book in thousandths, each part weighing its text length (at least 600 characters, about a
+  page): close to a count of pages, where parts are of very unequal size (cover, notes, long
+  chapters). Entries without `overall` fall back to counting parts. `read` holds `book` once
+  finished: automatically at the end, or by hand ("Marquer comme lu", in the reader's menu or on the
+  book's page), which shows 100 % and moves it to Terminés.
 - **Typed ISBN**: when the catalogues know nothing (or the wrong book), the ISBN can be typed on
   the book's page, at any time: kept in the library item (`isbn`, synced), it is then the only ISBN
   looked up (no title search); blank goes back to the file's. The book keeps its id and progress.

@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.runtime.collectAsState
+import app.grimoire.data.seriesKey
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,6 +110,8 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
 
     val colors = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
+    val data by app.store.data.collectAsState()
+    val read = Books.READ in data.progress[seriesKey(Books.SOURCE, model.id)]?.read.orEmpty()
     val page = when (model.theme) {
         BookTheme.AUTO -> if (dark) PageColors.DARK else PageColors.LIGHT
         BookTheme.LIGHT -> PageColors.LIGHT
@@ -138,6 +144,11 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                         Text(model.chapterTitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (model.canReturn) IconButton(onClick = { model.returnBack() }) { Icon(Icons.AutoMirrored.Filled.Undo, "Retour au texte") }
+                    // Read to 100 %: for a book whose last pages (index, glossary…) will not be read.
+                    IconButton(onClick = { model.setRead(!read) }) {
+                        if (read) Icon(Icons.Default.DoneAll, "Marqué comme lu : marquer comme non lu", tint = colors.primary)
+                        else Icon(Icons.Default.Done, "Marquer comme lu (100 %)")
+                    }
                     IconButton(onClick = { toc = true }, enabled = epub?.toc?.isNotEmpty() == true) { Icon(Icons.AutoMirrored.Filled.List, "Table des matières") }
                     IconButton(onClick = { menu = false }) { Icon(Icons.Default.Close, "Fermer le menu") }
                 }
@@ -151,10 +162,11 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
                         IconButton(onClick = { model.previous() }, enabled = model.index > 0) { Icon(Icons.Default.SkipPrevious, "Partie précédente") }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                "${(model.overall * 100).toInt()} % · partie ${model.index + 1} / ${model.count}",
+                                if (read) "Lu · 100 % · partie ${model.index + 1} / ${model.count}"
+                                else "${(model.overall * 100).toInt()} % · partie ${model.index + 1} / ${model.count}",
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
-                            LinearProgressIndicator(progress = { model.overall }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                            LinearProgressIndicator(progress = { if (read) 1f else model.overall }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                         }
                         IconButton(onClick = { model.next() }, enabled = model.index < model.count - 1) { Icon(Icons.Default.SkipNext, "Partie suivante") }
                     }

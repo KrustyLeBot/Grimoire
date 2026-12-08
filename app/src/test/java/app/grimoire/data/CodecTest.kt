@@ -31,6 +31,7 @@ class CodecTest {
     fun progressRoundTrip() {
         val map = mapOf(
             "p:solo" to SeriesProgress(mapOf("1" to 10L, "2.5" to 20L), LastRead("3", "Chapitre 3", 4, 12, 30), "pages", mapOf("3" to 4)),
+            "files:isbn-1" to SeriesProgress(mapOf("book" to 40L), LastRead("2", "Partie 3", 500, 9, 40, 734)),
             "p:tower" to SeriesProgress(),
         )
         assertEquals(map, Codec.progress(Codec.progress(map)))

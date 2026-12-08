@@ -4,6 +4,7 @@ Paths are zip entry paths, resolved against the package document. Same reading a
 from __future__ import annotations
 
 import posixpath
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,16 @@ class TocEntry:
     title: str
     path: str
     fragment: str | None
+
+
+MIN_WEIGHT = 600  # about a page of text on a phone: what an image or a title page counts for (as on Android)
+_TAGS = re.compile(r"<[^>]*>")
+_HEAD = re.compile(r"<head\b[\s\S]*?</head\s*>", re.IGNORECASE)
+
+
+def text_length(markup: str) -> int:
+    """Characters of text in a chapter's markup (head, tags and extra spaces left out)."""
+    return len(" ".join(_TAGS.sub(" ", _HEAD.sub(" ", markup)).split()))
 
 
 def _local(tag) -> str:
@@ -142,6 +153,16 @@ class Epub:
             if self.spine[i] in by_path:
                 return by_path[self.spine[i]].title
         return None
+
+    def text_weights(self) -> list[int]:
+        """How much each spine item weighs in the book, close to its number of pages: its text length, at
+        least a page's worth (a cover, a title page, an image)."""
+        from . import chapter
+        out = []
+        for path in self.spine:
+            data = self.read_bytes(path)
+            out.append(max(MIN_WEIGHT, text_length(chapter.decode(data)) if data else 0))
+        return out
 
     def close(self) -> None:
         self._zip.close()

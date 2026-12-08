@@ -49,13 +49,27 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
     val title get() = app.store.data.value.library.firstOrNull { it.key == key }?.title ?: epub?.title.orEmpty()
     val chapterTitle get() = epub?.chapterTitle(index) ?: "Partie ${index + 1}"
     val count get() = epub?.spine?.size ?: 0
+    /** Text amount of each part: the progress counts pages rather than parts. */
+    private var weights: List<Int> = emptyList()
     /** Whole book, 0..1. */
-    val overall get() = if (count == 0) 0f else (index + fraction) / count
+    val overall get() = when {
+        count == 0 -> 0f
+        weights.size == count -> Books.overall(weights, index, fraction)
+        else -> (index + fraction) / count
+    }
+
+    /** Marked read by hand (or by reaching the end): the book counts as finished. */
+    val read get() = Books.READ in app.store.data.value.progress[key]?.read.orEmpty()
+
+    fun setRead(read: Boolean) {
+        app.store.update(op = if (read) Ops.markRead(key, listOf(Books.READ)) else Ops.markUnread(key, listOf(Books.READ)))
+    }
 
     init {
         scope.launch {
             try {
-                val e = withContext(Dispatchers.IO) { Epub(app.books.file(id)) }
+                val (e, w) = withContext(Dispatchers.IO) { Epub(app.books.file(id)).let { it to it.textWeights() } }
+                weights = w
                 val last = app.store.data.value.progress[key]?.last
                 index = last?.chapter?.toIntOrNull()?.coerceIn(0, e.spine.lastIndex) ?: 0
                 start = ((last?.page ?: 0) / 1000f).coerceIn(0f, 1f)
@@ -157,7 +171,8 @@ class BookReaderModel(private val app: GrimoireApp, val id: String, scope: Corou
 
     private fun save() {
         if (count == 0) return
-        app.store.update(persist = false, op = Ops.bookPosition(key, index, chapterTitle, (fraction * 1000).toInt(), count))
+        val whole = if (weights.size == count) (overall * 1000).toInt() else null
+        app.store.update(persist = false, op = Ops.bookPosition(key, index, chapterTitle, (fraction * 1000).toInt(), count, whole))
     }
 
     fun close() {

@@ -32,9 +32,10 @@ fun seriesKey(source: String, slug: String) = "$source:$slug"
 
 /**
  * Where reading stopped. For a book: [chapter] is the spine index, [page] the position inside it
- * in thousandths, [pages] the number of spine items.
+ * in thousandths, [pages] the number of spine items, [overall] the position in the whole book in
+ * thousandths, each part weighing its amount of text (older entries have none).
  */
-data class LastRead(val chapter: String, val chapterName: String, val page: Int, val pages: Int, val at: Long)
+data class LastRead(val chapter: String, val chapterName: String, val page: Int, val pages: Int, val at: Long, val overall: Int? = null)
 
 /** Reading state of one series: [read] maps a chapter id to when it was marked read. */
 data class SeriesProgress(

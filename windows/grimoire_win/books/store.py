@@ -47,8 +47,19 @@ def isbn_of(book_id: str) -> str | None:
     return book_id[5:] if book_id.startswith("isbn-") else None
 
 
+def overall(weights: list[int], index: int, fraction: float) -> float:
+    """Where fraction of part index is in the whole book, 0..1: each part weighs its amount of text
+    (Epub.text_weights), so a long chapter counts for more than a title page (as on Android)."""
+    total = sum(weights)
+    if total <= 0 or not 0 <= index < len(weights):
+        return 0.0
+    return max(0.0, min(1.0, (sum(weights[:index]) + max(0.0, min(1.0, fraction)) * weights[index]) / total))
+
+
 def percent(last: LastRead) -> int:
     """How far into the book a position is, in percent."""
+    if last.overall is not None:
+        return max(0, min(100, last.overall // 10))
     try:
         index = int(last.chapter)
     except ValueError:
