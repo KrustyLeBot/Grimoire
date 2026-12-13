@@ -21,6 +21,17 @@ def series_key(source: str, slug: str) -> str:
     return f"{source}:{slug}"
 
 
+WEB_TYPE = "web"
+"""The type of a web search: a source like the others (added, enabled or disabled in Sources) that
+lists nothing in Grimoire. Its address holds `{q}` where the search goes (a title, an author, an
+ISBN…); the search opens in the default browser, with the accounts already signed in there."""
+PLACEHOLDER = "{q}"
+
+
+def valid_web_url(template: str) -> bool:
+    return template.startswith("http") and PLACEHOLDER in template
+
+
 @dataclass(frozen=True)
 class SourceConfig:
     id: str
@@ -33,17 +44,13 @@ class SourceConfig:
     def option(self, key: str) -> str | None:
         return dict(self.options).get(key)
 
+    @property
+    def is_web(self) -> bool:
+        return self.type == WEB_TYPE
 
-@dataclass(frozen=True)
-class WebSearch:
-    """A website to search on: [url] holds `{q}` where the search goes."""
-    name: str
-    url: str
-
-    PLACEHOLDER = "{q}"
-
-    def url_for(self, query: str) -> str:
-        return self.url.replace(self.PLACEHOLDER, quote(query.strip(), safe=""))
+    def search_url(self, query: str) -> str:
+        """A web search's address for [query]."""
+        return self.base_url.replace(PLACEHOLDER, quote(query.strip(), safe=""))
 
 
 @dataclass(frozen=True)
@@ -97,10 +104,19 @@ class SeriesProgress:
 
 @dataclass(frozen=True)
 class AppData:
-    sources: tuple[SourceConfig, ...] = ()
-    web_searches: tuple[WebSearch, ...] = ()
+    sources: tuple[SourceConfig, ...] = ()  # web searches included
     library: tuple[LibraryItem, ...] = ()
     progress: tuple[tuple[str, SeriesProgress], ...] = ()
+
+    @property
+    def readable(self) -> tuple[SourceConfig, ...]:
+        """Enabled sources that list series in Grimoire (Découvrir, Recherche)."""
+        return tuple(s for s in self.sources if s.enabled and not s.is_web)
+
+    @property
+    def web_searches(self) -> tuple[SourceConfig, ...]:
+        """Enabled web searches with a usable address."""
+        return tuple(s for s in self.sources if s.enabled and s.is_web and valid_web_url(s.base_url))
 
     def progress_of(self, key: str) -> SeriesProgress:
         return dict(self.progress).get(key) or SeriesProgress()

@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Callable, Iterable
 
 from .model import (AppData, ChapterInfo, LastRead, LibraryItem, SeriesDetails, SeriesProgress, SourceConfig,
-                    WebSearch, series_key)
+                    series_key)
 
 Op = Callable[[AppData], AppData]
 
@@ -119,18 +119,3 @@ def save_source(config: SourceConfig) -> Op:
 
 def remove_source(source_id: str) -> Op:
     return lambda d: replace(d, sources=tuple(s for s in d.sources if s.id != source_id))
-
-
-def save_web_search(index: int | None, search: WebSearch) -> Op:
-    def op(d: AppData) -> AppData:
-        items = list(d.web_searches)
-        if index is None or not 0 <= index < len(items):
-            items.append(search)
-        else:
-            items[index] = search
-        return replace(d, web_searches=tuple(items))
-    return op
-
-
-def remove_web_search(index: int) -> Op:
-    return lambda d: replace(d, web_searches=tuple(w for i, w in enumerate(d.web_searches) if i != index))

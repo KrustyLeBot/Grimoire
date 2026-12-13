@@ -114,11 +114,11 @@ class BookScreen(QWidget):
                                              lambda: self.ctrl.download_book(item.link, page=item.page)), 0, Qt.AlignmentFlag.AlignLeft)
             if item and item.page:
                 self.body.addWidget(w.button("Ouvrir la page de téléchargement", "outlined",
-                                             lambda: self.window.show_web(item.page, "Téléchargement")), 0, Qt.AlignmentFlag.AlignLeft)
+                                             lambda: self.window.open_in_browser(item.page)), 0, Qt.AlignmentFlag.AlignLeft)
             query = isbns[0] if isbns else title
             for s in self.app.data.web_searches:
                 self.body.addWidget(w.button(f"Chercher sur {s.name}", "outlined",
-                                             lambda _=False, s=s: self.window.show_web(s.url_for(query), s.name)), 0, Qt.AlignmentFlag.AlignLeft)
+                                             lambda _=False, s=s: self.window.open_in_browser(s.search_url(query))), 0, Qt.AlignmentFlag.AlignLeft)
 
         status = self.ctrl.book_lookup.get(self.book_id)
         if status == "…":

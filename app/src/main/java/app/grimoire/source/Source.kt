@@ -78,11 +78,12 @@ data class SourceType(
     val options: List<OptionSpec> = emptyList(),
     /** The site has accounts (premium chapters…): a WebView login is offered. */
     val hasLogin: Boolean = false,
-    val create: (SourceConfig, Http) -> Source,
+    /** Null for a [WebSearch], which only opens the browser. */
+    val create: ((SourceConfig, Http) -> Source)? = null,
 )
 
 object Catalog {
-    val types: List<SourceType> = listOf(app.grimoire.source.poseidon.PoseidonScans.TYPE)
+    val types: List<SourceType> = listOf(app.grimoire.source.poseidon.PoseidonScans.TYPE, WebSearch.TYPE)
 
     fun type(id: String) = types.firstOrNull { it.id == id }
 }

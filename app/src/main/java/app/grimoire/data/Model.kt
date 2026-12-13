@@ -2,6 +2,8 @@ package app.grimoire.data
 
 import app.grimoire.source.Kind
 import app.grimoire.source.SourceConfig
+import app.grimoire.source.WebSearch
+import app.grimoire.source.isWeb
 
 /**
  * A series in the library. [key] = "source:slug" identifies it everywhere (progress, cache, downloads).
@@ -46,22 +48,16 @@ data class SeriesProgress(
     val pages: Map<String, Int> = emptyMap(),
 )
 
-/**
- * A website to search on, opened in the browser: [url] holds `{q}` where the search goes
- * (a title, an author, an ISBN…). Set up by the user, kept with the sources.
- */
-data class WebSearch(val name: String, val url: String) {
-    fun urlFor(query: String): String = url.replace(PLACEHOLDER, java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20"))
-
-    companion object {
-        const val PLACEHOLDER = "{q}"
-    }
-}
-
 /** Everything kept in the synced folder. */
 data class AppData(
+    /** The sources, web searches ([app.grimoire.source.WebSearch]) included. */
     val sources: List<SourceConfig> = emptyList(),
-    val webSearches: List<WebSearch> = emptyList(),
     val library: List<LibraryItem> = emptyList(),
     val progress: Map<String, SeriesProgress> = emptyMap(),
-)
+) {
+    /** Enabled sources that list series in Grimoire (Découvrir, Recherche). */
+    val readable get() = sources.filter { it.enabled && !it.isWeb }
+
+    /** Enabled web searches with a usable address. */
+    val webSearches get() = sources.filter { it.enabled && it.isWeb && WebSearch.valid(it.baseUrl) }
+}

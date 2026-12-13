@@ -191,7 +191,7 @@ fun BookScreen(vm: MainViewModel, id: String) {
 
 /**
  * Ways to get the file back: its download link, the page it came from (when the link has expired:
- * captcha, rotating links), or the configured web searches with its ISBN.
+ * captcha, rotating links), or the enabled web searches with its ISBN; both open in the browser.
  */
 @Composable
 private fun GetAgain(vm: MainViewModel, link: String?, page: String?, query: String) {
@@ -204,12 +204,12 @@ private fun GetAgain(vm: MainViewModel, link: String?, page: String?, query: Str
             }
         }
         if (page != null) {
-            OutlinedButton(onClick = { vm.open(Screen.Web(page, "Téléchargement")) }, enabled = online, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { vm.openInBrowser(page) }, enabled = online, modifier = Modifier.fillMaxWidth()) {
                 Text("Ouvrir la page de téléchargement")
             }
         }
         data.webSearches.forEach { w ->
-            OutlinedButton(onClick = { vm.openWeb(w, query) }, enabled = online, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { vm.searchWeb(w, query) }, enabled = online, modifier = Modifier.fillMaxWidth()) {
                 Text("Chercher sur ${w.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

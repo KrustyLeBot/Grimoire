@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFileSystemWatcher, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QFileSystemWatcher, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QStackedWidget
 
 from ..controller import Controller
@@ -132,7 +132,13 @@ class MainWindow(QMainWindow):
         self.open(BookReaderScreen(self, book_id))
 
     def show_web(self, url: str, title: str) -> None:
+        """A site inside Grimoire: only a source's login, whose cookies the app reuses."""
         self.open(WebScreen(self, url, title))
+
+    def open_in_browser(self, url: str) -> None:
+        """A web search, or a book's download page: in the default browser, with its accounts."""
+        if not QDesktopServices.openUrl(QUrl(url)):
+            self.app.notice.emit(f"Aucun navigateur pour ouvrir {url}")
 
     def show_settings(self) -> None:
         self.settings_screen = SettingsScreen(self)

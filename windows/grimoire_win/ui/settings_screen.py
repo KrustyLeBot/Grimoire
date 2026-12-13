@@ -1,13 +1,11 @@
 """Paramètres, laid out like the phone's: folder, sources, history, display, reading, downloads,
-books, web searches, sync and updates."""
+books, sync and updates."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QMessageBox,
                                QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
-from ..core import ops
-from ..core.model import WebSearch
 from ..services import updater
 from . import widgets as w
 from .book_reader import THEMES
@@ -73,7 +71,9 @@ class SettingsScreen(QWidget):
         card = self.section("Sources")
         self.sources_count = w.label("")
         card.body.addWidget(self.sources_count)
-        card.body.addWidget(w.label("Ajouter, régler l'adresse d'un site, se connecter, activer les chapitres premium…", "hint"))
+        card.body.addWidget(w.label("Ajouter, activer ou désactiver, régler l'adresse d'un site, se connecter, activer les chapitres "
+                                    "premium… Les recherches web (sites où chercher un livre, ouverts dans le navigateur) sont des "
+                                    "sources aussi.", "hint"))
         card.body.addWidget(w.button("Gérer les sources", "outlined", self.window.show_sources), 0, Qt.AlignmentFlag.AlignLeft)
 
         card = self.section("Historique")
@@ -119,14 +119,6 @@ class SettingsScreen(QWidget):
                                     "auteurs, résumé) viennent d'Open Library et de la BnF, d'après l'ISBN : un livre non reconnu se "
                                     "retrouve en saisissant son ISBN sur sa page.", "hint"))
 
-        card = self.section("Recherche web")
-        card.body.addWidget(w.label("Des sites où chercher un livre depuis Recherche ou depuis la page d'un livre. Ils s'ouvrent dans "
-                                    "Grimoire : un EPUB téléchargé arrive directement dans ta bibliothèque, avec son lien.", "hint"))
-        self.searches = QVBoxLayout()
-        card.body.addLayout(self.searches)
-        card.body.addWidget(w.button("Ajouter un site", "outlined", lambda: self._edit_search(None, WebSearch("", "https://"))),
-                            0, Qt.AlignmentFlag.AlignLeft)
-
         card = self.section("Synchronisation")
         card.body.addWidget(w.label("Par le client Proton Drive ou le serveur Synchrotron", wrap=False))
         card.body.addWidget(w.label("Sur l'ordinateur, le dossier Grimoire est celui du client Proton Drive, ou celui du serveur "
@@ -154,16 +146,6 @@ class SettingsScreen(QWidget):
         self.history_count.setText(f"{sum(1 for _, p in data.progress if p.last)} série(s) ou livre(s) commencé(s)")
         self.downloads_size.setText(f"Espace utilisé : {megabytes(self.app.downloads.size_bytes())}")
         self.books_size.setText(f"Fichiers EPUB : {megabytes(self.app.books.size_bytes())}")
-        w.clear_layout(self.searches)
-        for i, s in enumerate(data.web_searches):
-            row = QHBoxLayout()
-            col = QVBoxLayout()
-            col.addWidget(w.label(s.name, wrap=False))
-            col.addWidget(w.label(s.url, "hint"))
-            row.addLayout(col, 1)
-            row.addWidget(w.tool("settings", "Modifier", lambda _=False, i=i, s=s: self._edit_search(i, s)))
-            row.addWidget(w.tool("delete", "Supprimer", lambda _=False, i=i: self.app.store.update(ops.remove_web_search(i))))
-            self.searches.addLayout(row)
 
     def set_update_status(self, text: str) -> None:
         self.update_status.setText(text)
@@ -172,28 +154,3 @@ class SettingsScreen(QWidget):
         if QMessageBox.question(self, "Supprimer tous les téléchargements ?", "Tes lectures sont gardées.") == QMessageBox.StandardButton.Yes:
             self.app.downloads.delete_all()
             self._refresh_dynamic()
-
-    def _edit_search(self, index: int | None, search: WebSearch) -> None:
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Ajouter un site" if index is None else "Modifier le site")
-        dialog.setMinimumWidth(460)
-        layout = QVBoxLayout(dialog)
-        name, url = QLineEdit(search.name), QLineEdit(search.url)
-        name.setPlaceholderText("Nom")
-        url.setPlaceholderText("https://exemple.com/s/{q}")
-        layout.addWidget(name)
-        layout.addWidget(url)
-        layout.addWidget(w.label("Écris {q} là où va la recherche (titre, auteur ou ISBN), par exemple https://exemple.com/s/{q}", "hint"))
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        save = buttons.button(QDialogButtonBox.StandardButton.Save)
-
-        def valid():
-            save.setEnabled(bool(name.text().strip()) and url.text().startswith("http") and WebSearch.PLACEHOLDER in url.text())
-        name.textChanged.connect(valid)
-        url.textChanged.connect(valid)
-        valid()
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        if dialog.exec():
-            self.app.store.update(ops.save_web_search(index, WebSearch(name.text().strip(), url.text().strip())))

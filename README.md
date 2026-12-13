@@ -12,10 +12,12 @@ same self-update, same Proton Drive sync through Synchrotron.
 - **Bibliothèque**: series being read, with unread counts and the next chapter to read. Offline,
   only what is downloaded can be opened; the rest is greyed out.
 - **Découvrir**: latest or popular series across every enabled source (or one), interleaved.
-- **Recherche**: search everywhere, or in one source.
+- **Recherche**: search everywhere, or in one source. Enabled *web searches* (a source type: a
+  site address with `{q}`) add a chip per site that opens the same search in the default browser.
 - **Historique** (in Paramètres): last chapters read, by day.
 - **Lecteur**: vertical scroll (webtoons) or pages (manga, optional right-to-left), zoom, keeps the
-  page, marks a chapter read when its last page is reached. Text sources get a text reader.
+  page, marks a chapter read when its last page is reached. Text sources get a text reader. In
+  Pages mode the books' movable menu button shows too (Android).
 - Manual marking: one chapter, a selection, everything up to a chapter, or the whole series.
 - Offline downloads (Wi-Fi only by default), stored in the app's private storage: never synced.
 - **Books (EPUB)**: open an EPUB from a file manager, a browser download or a shared link, or
@@ -27,8 +29,10 @@ same self-update, same Proton Drive sync through Synchrotron.
   the ISBN can be typed on the book's page at any time, and every device then uses it. Reader in
   pages or scroll, light / dark / paper colours, table of contents, text size; position and "read"
   are synced.
-- **In-app browser** (web searches, download pages, logins): windows a site opens (a login with
-  Google, a "connect" popup) open above the page and close when the site is done.
+- **Browser**: web searches and a book's download page open in the default browser (its accounts,
+  its downloads; an EPUB is then opened with Grimoire). Only a source's login stays inside the app,
+  whose cookies it reuses: windows that site opens (a login with Google, a "connect" popup) open
+  above the page and close when the site is done.
 
 ## Data
 
@@ -59,7 +63,7 @@ the source's settings. Protocol details: [docs/SPECS.md](docs/SPECS.md).
 
 `windows/`: the same app for the computer (Python, PySide6 with Qt WebEngine, one `Grimoire.exe`),
 with the same features and the same files. Pick the Grimoire folder that the Proton Drive client
-syncs (`Documents/Grimoire` on the phone): library, progress, sources and web searches are shared;
+syncs (`Documents/Grimoire` on the phone): library, progress and sources (web searches included) are shared;
 the file is re-read whenever Proton brings another device's version, and EPUBs are in its `books`
 folder. Downloads and caches stay in `%LOCALAPPDATA%\Grimoire`. EPUBs open with "Ouvrir avec", by
 drag and drop or with « + » (moved or copied into the folder); a second launch hands its file to the
