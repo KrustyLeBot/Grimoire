@@ -88,7 +88,7 @@ class _Delegate(QStyledItemDelegate):
             painter.setPen(QColor(s.on_surface_variant))
             text = painter.fontMetrics().elidedText(cell.subtitle, Qt.TextElideMode.ElideRight, CELL_W - 4)
             painter.drawText(QRect(r.x() + 2, y, CELL_W - 4, 16), Qt.AlignmentFlag.AlignLeft, text)
-            y += 18
+        y += 18  # the subtitle's line is kept even without one: the progress bars line up
         if cell.progress is not None:
             track = QRectF(r.x() + 2, y + 3, CELL_W - 4, 3)
             painter.setPen(Qt.PenStyle.NoPen)

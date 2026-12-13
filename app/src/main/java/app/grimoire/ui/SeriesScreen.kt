@@ -130,9 +130,12 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
         val next = vm.nextToRead(s.source, d) ?: return
         val index = shown(d).indexOfFirst { it.id == next.id }.takeIf { it >= 0 } ?: return
         list.scrollToItem(before + index)
+        // From where the item really is: at the end of the list (chapter 1, newest first) it cannot
+        // go to the top, and moving it by half a screen used to push it out of sight.
         val info = list.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == before + index } ?: return
-        list.scrollBy(-((info.viewportEndOffset - info.viewportStartOffset) / 2f - item.size / 2f))
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+        list.scrollBy(item.offset + item.size / 2f - middle)
     }
     // A series being read opens on its current chapter rather than on the newest; once only, so
     // coming back from the reader keeps the list where it was.

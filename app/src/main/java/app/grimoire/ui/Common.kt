@@ -79,8 +79,7 @@ fun SeriesCell(
     Column(
         Modifier.alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.small)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
-            .padding(if (selected) 4.dp else 0.dp),
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).clip(MaterialTheme.shapes.small)) {
             Cover(cover, source, Modifier.matchParentSize())
@@ -93,7 +92,8 @@ fun SeriesCell(
         }
         Text(
             title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp),
+            // Two lines kept even for a short title: covers, subtitles and progress bars line up.
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp),
         )
         if (subtitle != null) {
             Text(
