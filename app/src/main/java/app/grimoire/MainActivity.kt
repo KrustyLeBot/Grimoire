@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                     kept += keys
                 }
                 vm.listDetail = windowWidth() == WindowWidth.EXPANDED
-                val side = vm.sideSeries
+                val side = vm.sideScreen
                 // The home screen and the screen on top each stay at one place in the composition,
                 // whatever the window's width: folding / unfolding or turning the phone, and opening a
                 // series next to the list, keep both where they were.

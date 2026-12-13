@@ -131,7 +131,11 @@ class MainWindow(QMainWindow):
             self.open(ReaderScreen(self, source, details, chapter_id))
 
     def show_book(self, book_id: str) -> None:
-        self.open(BookScreen(self, book_id))
+        """Like a series: next to the grid on a wide window, over it otherwise."""
+        if self.stack.currentWidget() is self.home and self.home.wide():
+            self.home.show_side(BookScreen(self, book_id))
+        else:
+            self.open(BookScreen(self, book_id))
 
     def show_book_reader(self, book_id: str) -> None:
         self.open(BookReaderScreen(self, book_id))
