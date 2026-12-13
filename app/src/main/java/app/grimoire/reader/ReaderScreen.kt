@@ -71,6 +71,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.grimoire.GrimoireApp
+import app.grimoire.book.MenuButton
 import coil3.compose.SubcomposeAsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
@@ -84,7 +85,7 @@ fun ReaderScreen(model: ReaderModel, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Immersive(hidden = !menu, keepOn = app.settings.keepScreenOn)
     DisposableEffect(Unit) { onDispose { model.leave() } }
-    BackHandler { onBack() }
+    BackHandler { if (menu) menu = false else onBack() }
 
     var page by remember(model.chapter) { mutableIntStateOf(model.startPage) }
     var pages by remember(model.chapter) { mutableIntStateOf(0) }
@@ -110,6 +111,11 @@ fun ReaderScreen(model: ReaderModel, onBack: () -> Unit) {
                 }
             }
             is Loaded.Text -> TextReader(model, content, app.settings.textSize, onMenu = { menu = !menu })
+        }
+        // In Pages mode the sides turn pages: the middle, which shows the menu, is a thin strip on a
+        // phone. The books' button, at the same place. (In Défilement a tap anywhere shows it.)
+        if (!menu && model.loaded is Loaded.Images && model.mode == Mode.PAGES) {
+            MenuButton(app, Color.White, Color.Black) { menu = true }
         }
 
         AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {

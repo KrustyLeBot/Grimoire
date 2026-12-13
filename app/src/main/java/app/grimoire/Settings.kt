@@ -30,7 +30,7 @@ class Settings(context: Context) {
 
 
     /**
-     * Where the book reader's menu button sits, as fractions of the free space (0, 1: bottom left).
+     * Where the readers' menu button sits (books, and manga in Pages mode), as fractions of the free space (0, 1: bottom left).
      * Moved by dragging it.
      */
     var menuButtonX: Float

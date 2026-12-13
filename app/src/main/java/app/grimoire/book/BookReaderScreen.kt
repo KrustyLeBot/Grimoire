@@ -130,7 +130,9 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
             else -> BookView(model, epub, page, onTap = { menu = !menu })
         }
         // On a narrow screen the middle of the page, which shows the menu, is a thin strip.
-        if (epub != null && !menu) MenuButton(app, page) { menu = true }
+        if (epub != null && !menu) {
+            MenuButton(app, Color(android.graphics.Color.parseColor(page.text)), Color(android.graphics.Color.parseColor(page.background))) { menu = true }
+        }
         if (epub != null && !menu && model.canReturn) {
             ReturnButton(page, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 16.dp)) { model.returnBack() }
         }
@@ -223,13 +225,12 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
 /**
  * Shows the menu, as a tap in the middle of the page does, without turning a page. See-through so
  * the text stays readable under it, outlined in the page's text colour so it is still found.
- * Dragged anywhere; its place is kept on this phone.
+ * Dragged anywhere; its place is kept on this phone, the same for books and for the pages of a
+ * manga ([app.grimoire.reader.ReaderScreen]).
  */
 @Composable
-private fun MenuButton(app: GrimoireApp, page: PageColors, onClick: () -> Unit) {
+internal fun MenuButton(app: GrimoireApp, text: Color, background: Color, onClick: () -> Unit) {
     val settings = app.settings
-    val text = Color(android.graphics.Color.parseColor(page.text))
-    val background = Color(android.graphics.Color.parseColor(page.background))
     var x by remember { mutableFloatStateOf(settings.menuButtonX.coerceIn(0f, 1f)) }
     var y by remember { mutableFloatStateOf(settings.menuButtonY.coerceIn(0f, 1f)) }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
