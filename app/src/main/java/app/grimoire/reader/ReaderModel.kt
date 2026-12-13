@@ -12,6 +12,7 @@ import app.grimoire.source.Kind
 import app.grimoire.source.SeriesDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class Mode(val raw: String, val label: String) {
@@ -63,13 +64,17 @@ class ReaderModel(
         load(chapter)
     }
 
+    /** The chapter being fetched: a newer one cancels it, so a slow answer never shows under another chapter. */
+    private var loading: Job? = null
+
     fun load(target: ChapterInfo) {
+        loading?.cancel()
         chapter = target
         loaded = null
         error = null
         val progress = app.store.data.value.progress[key]
         startPage = if (target.id in progress?.read.orEmpty()) 0 else progress?.pages?.get(target.id) ?: 0
-        scope.launch {
+        loading = scope.launch {
             try {
                 val files = app.downloads.pages(source, details.slug, target.id)
                 loaded = if (files != null) {

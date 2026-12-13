@@ -80,7 +80,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private fun extension(url: String) = url.substringBefore('?').substringAfterLast('.', "webp").take(4).lowercase()
+    /** The extension of the file in the address ("webp"…), or "img" when its last part has none ("/api/image/12"). */
+    private fun extension(url: String): String {
+        val name = url.substringBefore('#').substringBefore('?').substringAfterLast('/')
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return if (ext.length in 1..4 && ext.all { it.isLetterOrDigit() }) ext else "img"
+    }
 
     private fun foreground(name: String, progress: Float): ForegroundInfo {
         val nm = applicationContext.getSystemService(NotificationManager::class.java)

@@ -39,6 +39,7 @@ def test_library_shows_series_and_books(window):
     titles = lambda: {lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())}  # noqa: E731
     assert titles() == {"Solo Leveling"}  # "En cours": every kind together
     assert lib.resume.isVisibleTo(lib)
+    assert lib.resume_title.text() == "Solo Leveling · Chapitre 2"  # chapter 1 was read to its end
     lib._filter("unread")
     assert titles() == {"Le Petit Prince"}  # not started
     lib._filter("all")
@@ -159,3 +160,42 @@ def test_series_in_two_columns_and_chapter_filters(qapp, window):
     qapp.processEvents()
     assert not series.divider.isVisible()
     window.back()
+
+
+def test_every_screen_at_every_width(qapp, window):
+    """Phone-narrow, side pane, two columns…: opening and closing the screens never raises."""
+    import sys
+    import traceback
+    errors = []
+    old = sys.excepthook
+    sys.excepthook = lambda *a: errors.append("".join(traceback.format_exception(*a)))
+    try:
+        window.show()
+        for size in ((1500, 900), (480, 860), (1000, 700), (1300, 800), (700, 900)):
+            window.resize(*size)
+            qapp.processEvents()
+            for t in range(3):
+                window.home._tab(t)
+                qapp.processEvents()
+            window.home._tab(0)
+            window.show_series("poseidon-scans", "solo", "Solo Leveling", None)
+            for other in ((480, 860), (1500, 900), (900, 700)):
+                window.resize(*other)
+                qapp.processEvents()
+            screen = window.stack.currentWidget()
+            if hasattr(screen, "_filter"):
+                screen._filter("unread")
+                screen._filter("all")
+            window.back()
+            window.back()
+            for show in (lambda: window.show_book("isbn-9782070612758"), window.show_settings, window.show_history,
+                         window.home.library._resume):
+                show()
+                window.resize(480, 860)
+                qapp.processEvents()
+                window.back()
+                qapp.processEvents()
+    finally:
+        sys.excepthook = old
+    assert not errors, errors[0]
+    assert window.stack.count() == 1

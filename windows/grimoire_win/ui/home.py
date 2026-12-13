@@ -272,10 +272,14 @@ class LibraryTab(QWidget):
         if last:
             item, p = last[0], last[5]
             is_book = item.source == books.SOURCE
-            self.resume_title.setText(item.title if is_book else f"{item.title} · {p.last.chapter_name}")
+            nxt = None if is_book else self._next_after(item, p)
+            self.resume_title.setText(item.title if is_book else f"{item.title} · {nxt.name if nxt else p.last.chapter_name}")
             if is_book:
                 self.resume_bar.setValue(books.percent(p.last))
                 self.resume_page.setText(f"{books.percent(p.last)} %")
+            elif nxt is not None:
+                self.resume_bar.setValue(0)
+                self.resume_page.setText("chapitre suivant")
             else:
                 self.resume_bar.setValue(int((p.last.page + 1) / p.last.pages * 100) if p.last.pages else 0)
                 self.resume_page.setText(f"page {p.last.page + 1} / {p.last.pages}" if p.last.pages else "")
@@ -311,9 +315,17 @@ class LibraryTab(QWidget):
             return
         details = self.ctrl.view(item.source, item.slug).details
         if details is not None:
-            self.window.show_reader(item.source, details, p.last.chapter)
+            nxt = self._next_after(item, p)
+            self.window.show_reader(item.source, details, nxt.id if nxt else p.last.chapter)
         else:
             self.window.show_series(item.source, item.slug, item.title, item.cover)
+
+    def _next_after(self, item, p):
+        """The last chapter read to its end: « Reprendre » goes on with the next one, not back to it."""
+        if p.last is None or p.last.chapter not in p.read_ids:
+            return None
+        rest = [c for c in self.ctrl.cached_chapters(item.source, item.slug) if not c.locked and c.id not in p.read_ids]
+        return min(rest, key=lambda c: c.number, default=None)
 
     def _open(self, cell: w.Cell) -> None:
         item = cell.payload
