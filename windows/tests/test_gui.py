@@ -54,6 +54,10 @@ def test_series_opens_beside_the_home_on_a_wide_window(qapp, window):
     assert window.stack.currentWidget() is window.home and window.home.side_key() == "poseidon-scans:solo"
     window.back()
     assert window.home.side_key() is None
+    window.show_series("poseidon-scans", "solo", "Solo Leveling", None)
+    window.home._tab(1)  # another tab closes the pane
+    assert window.home.side_key() is None
+    window.home._tab(0)
     window.resize(500, 800)
     qapp.processEvents()
     assert window.home.rail_at_bottom(), (window.width(), window.home.width())

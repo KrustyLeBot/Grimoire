@@ -119,6 +119,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- library view ----
     var libraryFilter by mutableStateOf(LibraryFilter.READING)
 
+    /** Another tab of the home screen: the series or book shown beside the list belonged to the old one. */
+    fun selectTab(t: Tab) {
+        if (t != tab && sideScreen != null) stack = listOf(Screen.Home)
+        tab = t
+    }
+
     /** Back on the home screen goes to Bibliothèque first, then leaves the app. */
     fun back(): Boolean {
         if (stack.size == 1) {
