@@ -16,6 +16,36 @@ data class SeriesPage(val items: List<SeriesSummary>, val hasNext: Boolean)
 /** A category a source lists its series by (Action, Romance, Manhwa…), browsed in Découvrir. */
 data class Genre(val id: String, val name: String)
 
+/** One choice of a search filter: [id] is the site's own value. */
+data class FilterOption(val id: String, val label: String)
+
+/** Number of chapters, a search filter. */
+enum class ChapterRange(val label: String, val min: Int, val max: Int?) {
+    UNDER_50("< 50", 0, 49), FROM_50("50 – 200", 50, 200), OVER_200("200 +", 200, null),
+}
+
+/** What a site's search can filter on (Recherche › Filtres); a source without filters has none. */
+data class FilterSpec(
+    val types: List<FilterOption> = emptyList(),
+    val sorts: List<FilterOption> = emptyList(),
+    val statuses: List<FilterOption> = emptyList(),
+    /** Genre names, as the site spells them; several can be picked (series with any of them). */
+    val genres: List<String> = emptyList(),
+    val chapters: Boolean = false,
+)
+
+/** The filters picked: ids from a [FilterSpec]. Empty = a plain search. */
+data class SearchFilters(
+    val types: Set<String> = emptySet(),
+    val genres: Set<String> = emptySet(),
+    val sort: String? = null,
+    val status: String? = null,
+    val chapters: ChapterRange? = null,
+) {
+    val count get() = types.size + genres.size + listOfNotNull(sort, status, chapters).size
+    val active get() = count > 0
+}
+
 /** [id] is the source's own chapter id (Poseidon: the number as text); [locked] = premium, not readable. */
 data class ChapterInfo(
     val id: String,
@@ -59,7 +89,8 @@ interface Source {
     val config: SourceConfig
     suspend fun popular(page: Int): SeriesPage
     suspend fun latest(page: Int): SeriesPage
-    suspend fun search(query: String, page: Int): SeriesPage
+    /** [filters]: ids from this source's [filters] (ignored by a source that has none). */
+    suspend fun search(query: String, page: Int, filters: SearchFilters = SearchFilters()): SeriesPage
     suspend fun details(slug: String): SeriesDetails
     suspend fun content(slug: String, chapter: ChapterInfo): ChapterContent
     /** Headers to send with every image of this source. */
@@ -69,6 +100,10 @@ interface Source {
     /** The genres the site lists its series by; empty when it has none. */
     suspend fun genres(): List<Genre> = emptyList()
     suspend fun genre(id: String, page: Int): SeriesPage = SeriesPage(emptyList(), false)
+    /** The series most recently added to the site ("Ajouts récents"); empty when it cannot tell. */
+    suspend fun added(page: Int): SeriesPage = SeriesPage(emptyList(), false)
+    /** What the site's search can filter on; null when nothing. */
+    suspend fun filters(): FilterSpec? = null
 }
 
 /** A boolean option of a source type, shown as a switch in the source's settings. */

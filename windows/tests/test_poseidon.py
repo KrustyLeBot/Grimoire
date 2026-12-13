@@ -77,3 +77,23 @@ def test_genre_page():
     assert page.items[0].cover == "https://p/api/covers/catastrophic-necromancer.webp"
     assert page.has_next
     assert not poseidon.parse_genre(GENRE_PAGE, "action", 28, str).has_next
+
+
+def test_filter_tags():
+    html = ('<script>self.__next_f.push([1,"5:[\\"$\\",\\"$L9\\",null,{\\"allTags\\":[\\"Académie\\",\\"Action\\",'
+            '\\"Arts Martiaux\\"],\\"allTypes\\":[\\"MANGA\\",\\"MANHWA\\"]}]"])</script>')
+    genres, types = poseidon.parse_filter_tags(html)
+    assert genres == ["Académie", "Action", "Arts Martiaux"]
+    assert types == ["MANGA", "MANHWA"]
+    assert poseidon.type_label("MANHWA") == "Manhwa"
+
+
+def test_search_url():
+    from grimoire_win.sources.source import SearchFilters
+    base = "https://poseidon-scans.net"
+    assert poseidon.search_url(base, " solo leveling ", 2) == f"{base}/series?search=solo+leveling&page=2"
+    f = SearchFilters(types=frozenset({"MANGA"}), genres=frozenset({"Romance", "Action"}), sort="popular", status="en cours",
+                      chapters="50-200")
+    assert poseidon.search_url(base, "", 1, f) == \
+        f"{base}/series?tags=MANGA%2CAction%2CRomance&sortBy=popular&status=en+cours&minChapters=50&maxChapters=200"
+    assert poseidon.search_url(base, "", 1) == f"{base}/series"

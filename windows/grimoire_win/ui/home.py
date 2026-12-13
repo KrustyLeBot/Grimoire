@@ -1,60 +1,176 @@
-"""Home: Bibliothèque, Découvrir and Recherche tabs, as on the phone."""
+"""Home: Bibliothèque, Découvrir and Recherche, as on the phone, with a navigation rail on the left (a bar at the
+bottom when the window is narrow) and, when the window is wide, the series picked shown on the right."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLineEdit, QMenu, QStackedWidget, QTabBar, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLineEdit, QMenu, QProgressBar, QScrollArea,
+                               QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
 from ..books import store as books
+from ..core.model import Kind
 from ..services.async_util import run_async
 from ..services.lister import Lister
-from ..sources.source import has_genres
+from ..sources.source import CHAPTER_RANGES, FilterSpec, SearchFilters, has_added, has_filters, has_genres
 from . import widgets as w
 
-FEEDS = (("latest", "Récents"), ("popular", "Populaires"))
-FILTERS = (("reading", "En cours"), ("all", "Tout"), ("done", "Terminés"))
+FEEDS = (("popular", "Populaires"), ("latest", "Nouveaux chapitres"), ("added", "Ajouts récents"))
+FILTERS = (("reading", "En cours"), ("unread", "Non lus"), ("all", "Toutes"), ("done", "Terminées"))
+SHELVES = ((Kind.MANGA, "Mangas"), (Kind.WEBTOON, "Webtoons"), (Kind.NOVEL, "Livres"))
+NARROW = 640  # below, the rail becomes a bar at the bottom
+SIDE_MIN = 1280  # from this window width, a series opens next to the home screen
+SIDE_W = 460
 
 
 class HomeScreen(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window, self.app, self.ctrl = window, window.app, window.ctrl
-        root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 0)
-        bar = w.TopBar("Grimoire")
-        bar.add(w.tool("add", "Ajouter un livre (EPUB)", window.pick_book))
-        bar.add(w.tool("settings", "Paramètres", window.show_settings))
-        root.addWidget(bar)
+        self.side_screen = None
+        self.outer = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.outer.setContentsMargins(0, 0, 0, 0)
+        self.outer.setSpacing(0)
+
+        self.rail = QFrame()
+        self.rail.setObjectName("rail")
+        self.rail_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self.rail)
+        self.rail_layout.setContentsMargins(6, 12, 6, 12)
+        self.rail_layout.setSpacing(6)
+        self.nav = QButtonGroup(self)
+        self.nav_items = []
+        for i, (icon, text) in enumerate((("book", "Bibliothèque"), ("explore", "Découvrir"), ("search", "Recherche"))):
+            b = w.nav_item(icon, text, lambda _=False, x=i: self._tab(x))
+            self.nav.addButton(b)
+            self.nav_items.append(b)
+            self.rail_layout.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
+        settings = w.nav_item("tune", "Paramètres", window.show_settings)
+        settings.setCheckable(False)
+        self.nav_items.append(settings)
+        self.rail_layout.addWidget(settings, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.rail_layout.addStretch()
+        self.nav_items[0].setChecked(True)
+
+        content = QWidget()
+        root = QVBoxLayout(content)
+        root.setContentsMargins(16, 8, 16, 0)
         self.banners = QVBoxLayout()
         root.addLayout(self.banners)
-        self.tabs = QTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setDrawBase(False)
-        for name in ("Bibliothèque", "Découvrir", "Recherche"):
-            self.tabs.addTab(name)
-        root.addWidget(self.tabs)
         self.pages = QStackedWidget()
         self.library = LibraryTab(window)
         self.discover = DiscoverTab(window)
         self.search = SearchTab(window)
         for page in (self.library, self.discover, self.search):
             self.pages.addWidget(page)
+        # The tabs fit themselves to the width (filters hidden, chips wrapped): their own
+        # minimum must not keep the window from becoming phone-narrow.
+        self.pages.setMinimumWidth(300)
         root.addWidget(self.pages, 1)
-        self.tabs.currentChanged.connect(self._tab)
+
+        self.side = QFrame()
+        self.side.setObjectName("side")
+        self.side.setFixedWidth(SIDE_W)
+        self.side_layout = QVBoxLayout(self.side)
+        self.side_layout.setContentsMargins(0, 0, 0, 0)
+        self.side.hide()
+
+        self.outer.addWidget(self.rail)
+        self.outer.addWidget(content, 1)
+        self.outer.addWidget(self.side)
         self.app.data_changed.connect(self.refresh_banners)
         self.refresh_banners()
 
     def _tab(self, index: int) -> None:
+        self.nav_items[index].setChecked(True)
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().shown()
 
     def shown(self) -> None:
         self.pages.currentWidget().shown()
+        if self.side_screen is not None and hasattr(self.side_screen, "shown"):
+            self.side_screen.shown()
 
     def refresh_banners(self) -> None:
         w.clear_layout(self.banners)
         if self.app.store.error:
             self.banners.addWidget(w.Banner(self.app.store.error, "Fichier illisible", error=True))
+
+    # ---- the series next to the grid ----
+
+    def wide(self) -> bool:
+        return self.window.width() >= SIDE_MIN
+
+    def show_side(self, screen) -> None:
+        self.close_side()
+        self.side_screen = screen
+        self.side_layout.addWidget(screen)
+        self.side.show()
+        self.selection_changed()
+
+    def close_side(self) -> bool:
+        if self.side_screen is None:
+            return False
+        screen, self.side_screen = self.side_screen, None
+        if hasattr(screen, "closing"):
+            screen.closing()
+        self.side_layout.removeWidget(screen)
+        screen.deleteLater()
+        self.side.hide()
+        self._relayout()
+        self.selection_changed()
+        return True
+
+    def _relayout(self) -> None:
+        """Without the side pane the window may be narrow again: its minimum width is computed afresh."""
+        widget = self
+        while widget is not None:
+            if widget.layout() is not None:
+                widget.layout().invalidate()
+            widget.updateGeometry()
+            widget = widget.parentWidget()
+        if self.window.layout() is not None:
+            self.window.layout().activate()
+
+    def rail_at_bottom(self) -> bool:
+        return self.outer.direction() == QBoxLayout.Direction.TopToBottom
+
+    def side_key(self) -> str | None:
+        return getattr(self.side_screen, "key", None)
+
+    def selection_changed(self) -> None:
+        for page in (self.library, self.discover, self.search):
+            page.mark_selected(self.side_key())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        narrow = self.width() < NARROW
+        self.outer.setDirection(QBoxLayout.Direction.TopToBottom if narrow else QBoxLayout.Direction.LeftToRight)
+        # Narrow: the rail goes under the content, as a bar.
+        self.outer.removeWidget(self.rail)
+        self.outer.insertWidget(2 if narrow else 0, self.rail)
+        self.rail_layout.setDirection(QBoxLayout.Direction.LeftToRight if narrow else QBoxLayout.Direction.TopToBottom)
+        if narrow:
+            self.rail_layout.setContentsMargins(6, 4, 6, 4)
+        else:
+            self.rail_layout.setContentsMargins(6, 12, 6, 12)
+        if self.side_screen is not None and not self.wide() and self.window.stack.currentWidget() is self:
+            # Too narrow for two panes: the series takes the whole window.
+            screen, self.side_screen = self.side_screen, None
+            self.side_layout.removeWidget(screen)
+            self.side.hide()
+            self.selection_changed()
+            self.window.open(screen)
+
+
+def _chips(options, current, on_pick, parent) -> tuple[QHBoxLayout, QButtonGroup]:
+    row = QHBoxLayout()
+    group = QButtonGroup(parent)
+    for oid, text in options:
+        c = w.chip(text)
+        c.setChecked(oid == current)
+        c.clicked.connect(lambda _=False, x=oid: on_pick(x))
+        group.addButton(c)
+        row.addWidget(c)
+    row.addStretch()
+    return row, group
 
 
 class LibraryTab(QWidget):
@@ -63,25 +179,63 @@ class LibraryTab(QWidget):
         self.window, self.app, self.ctrl = window, window.app, window.ctrl
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 8, 0, 0)
-        row = QHBoxLayout()
-        self.filter = "reading"
-        group = QButtonGroup(self)
-        for fid, text in FILTERS:
-            c = w.chip(text)
-            c.setChecked(fid == self.filter)
-            c.clicked.connect(lambda _=False, f=fid: self._filter(f))
-            group.addButton(c)
-            row.addWidget(c)
-        row.addStretch()
+        header = QHBoxLayout()
+        header.addWidget(w.display("Bibliothèque"), 1)
         self.refresh = w.tool("refresh", "Chercher les nouveaux chapitres", lambda: self.ctrl.refresh_library(force=True))
-        row.addWidget(self.refresh)
+        header.addWidget(self.refresh)
+        header.addWidget(w.tool("add", "Ajouter un livre (EPUB)", window.pick_book))
+        layout.addLayout(header)
+
+        self.shelf: Kind | None = None  # None: the first shelf that has something
+        shelves = QHBoxLayout()
+        shelves.setSpacing(0)
+        self.shelf_group = QButtonGroup(self)
+        self.shelf_buttons = {}
+        for kind, text in SHELVES:
+            b = w.segment(text)
+            b.clicked.connect(lambda _=False, k=kind: self._shelf(k))
+            self.shelf_group.addButton(b)
+            self.shelf_buttons[kind] = b
+            shelves.addWidget(b)
+        shelves.addStretch()
+        layout.addLayout(shelves)
+
+        self.filter = "reading"
+        row, _ = _chips(FILTERS, self.filter, self._filter, self)
         layout.addLayout(row)
+
+        self.resume = w.Card()
+        self.resume.setCursor(Qt.CursorShape.PointingHandCursor)
+        resume_row = QHBoxLayout()
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(w.label("REPRENDRE", "overline"))
+        self.resume_title = w.label("", wrap=False)
+        self.resume_title.setStyleSheet("font-weight: 700;")
+        text.addWidget(self.resume_title)
+        bar_row = QHBoxLayout()
+        self.resume_bar = QProgressBar()
+        self.resume_bar.setTextVisible(False)
+        self.resume_bar.setFixedHeight(4)
+        bar_row.addWidget(self.resume_bar, 1)
+        self.resume_page = w.label("", "hint", wrap=False)
+        bar_row.addWidget(self.resume_page)
+        text.addLayout(bar_row)
+        resume_row.addLayout(text, 1)
+        self.resume_button = w.button("Reprendre", "primary", self._resume)
+        resume_row.addWidget(self.resume_button)
+        self.resume.body.addLayout(resume_row)
+        self.resume.mousePressEvent = lambda _e: self._resume()
+        self._resume_target = None
+        layout.addWidget(self.resume)
+
         self.empty = w.label("", "hint")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty)
         self.grid = w.CoverGrid(self.app)
         self.grid.opened.connect(self._open)
         layout.addWidget(self.grid, 1)
+        self._selected: str | None = None
         self.app.data_changed.connect(lambda *_: self.reload())
         self.app.books_changed.connect(lambda *_: self.reload())
         self.app.downloads.changed.connect(lambda *_: self.reload())
@@ -92,39 +246,103 @@ class LibraryTab(QWidget):
     def shown(self) -> None:
         self.reload()
 
+    def mark_selected(self, key: str | None) -> None:
+        self._selected = key
+        self.reload()
+
     def _filter(self, f: str) -> None:
         self.filter = f
         self.reload(keep_scroll=False)
+
+    def _shelf(self, k: Kind) -> None:
+        self.shelf = k
+        self.reload(keep_scroll=False)
+
+    def entries(self):
+        """Each library item with its unread count, started / finished, and reading progress (0–1 or None)."""
+        data = self.app.data
+        out = []
+        for item in data.library:
+            p = data.progress_of(item.key)
+            if item.source == books.SOURCE:
+                read = books.READ in p.read_ids
+                progress = 1.0 if read else (books.percent(p.last) / 100 if p.last else None)
+                out.append((item, 0 if read else 1, read or p.last is not None, read, progress, p))
+            else:
+                unread = self.ctrl.unread(item)
+                total = sum(1 for c in self.ctrl.cached_chapters(item.source, item.slug) if not c.locked)
+                started = p.last is not None or bool(p.read)
+                progress = (total - unread) / total if total and started else None
+                out.append((item, unread, started, started and unread == 0, progress, p))
+        return out
 
     def reload(self, keep_scroll: bool = True) -> None:
         """Coming back to the library, or a change of progress, keeps the list where it was."""
         data = self.app.data
         present = self.app.books.present()
-        rows = []
-        for item in data.library:
-            unread = self.ctrl.unread(item)
-            p = data.progress_of(item.key)
-            started = p.last is not None or bool(p.read)
-            keep = {"reading": not started or unread > 0, "all": True, "done": started and unread == 0}[self.filter]
-            if keep:
-                rows.append((p.last.at if p.last else item.added, item, unread, p))
-        rows.sort(key=lambda r: -r[0])
-        cells = []
-        for _, item, unread, p in rows:
-            if item.source == books.SOURCE:
-                read = books.READ in p.read_ids
-                state = "Lu" if read else f"{books.percent(p.last)} %" if p.last else "Pas commencé"
-                cells.append(w.Cell(item.key, item.title, item.cover or self.app.books.local_cover(item.slug), item.source,
-                                    state if item.slug in present else f"{state} · fichier absent", payload=item))
+        entries = self.entries()
+        counts = {k: sum(1 for e in entries if e[0].kind == k) for k, _ in SHELVES}
+        shelf = self.shelf or next((k for k, _ in SHELVES if counts[k]), Kind.MANGA)
+        for kind, text in SHELVES:
+            b = self.shelf_buttons[kind]
+            b.setText(f"{text}  {counts[kind]}")
+            b.setChecked(kind == shelf)
+        on_shelf = [e for e in entries if e[0].kind == shelf]
+        keep = {"reading": lambda e: e[2] and not e[3], "unread": lambda e: not e[2], "all": lambda e: True,
+                "done": lambda e: e[3]}[self.filter]
+        rows = sorted((e for e in on_shelf if keep(e)), key=lambda e: -(e[5].last.at if e[5].last else e[0].added))
+
+        reading = [e for e in on_shelf if e[2] and not e[3] and e[5].last]
+        last = max(reading, key=lambda e: e[5].last.at, default=None) if self.filter in ("reading", "all") else None
+        self._resume_target = last
+        self.resume.setVisible(last is not None)
+        if last:
+            item, p = last[0], last[5]
+            is_book = item.source == books.SOURCE
+            self.resume_title.setText(item.title if is_book else f"{item.title} · {p.last.chapter_name}")
+            if is_book:
+                self.resume_bar.setValue(books.percent(p.last))
+                self.resume_page.setText(f"{books.percent(p.last)} %")
             else:
-                subtitle = p.last.chapter_name if p.last else ("Tout lu" if unread == 0 and p.read else "Pas commencé")
+                self.resume_bar.setValue(int((p.last.page + 1) / p.last.pages * 100) if p.last.pages else 0)
+                self.resume_page.setText(f"page {p.last.page + 1} / {p.last.pages}" if p.last.pages else "")
+
+        cells = []
+        for item, unread, started, finished, progress, p in rows:
+            if item.source == books.SOURCE:
+                state = "Lu" if finished else f"{books.percent(p.last)} %" if p.last else "Pas commencé"
+                cells.append(w.Cell(item.key, item.title, item.cover or self.app.books.local_cover(item.slug), item.source,
+                                    state if item.slug in present else f"{state} · fichier absent", payload=item,
+                                    progress=progress))
+            else:
+                if p.last:
+                    subtitle = p.last.chapter_name + (f" · {unread} non lus" if unread else "")
+                else:
+                    subtitle = "Tout lu" if finished else "Pas commencé"
                 cells.append(w.Cell(item.key, item.title, item.cover, item.source, subtitle,
-                                    str(unread) if unread > 0 else None, payload=item))
+                                    str(unread) if unread > 0 else None, payload=item, progress=progress,
+                                    selected=item.key == self._selected))
         self.grid.set_cells(cells, keep_scroll=keep_scroll)
         self.empty.setVisible(not cells)
+        label = dict(SHELVES)[shelf]
         self.empty.setText("Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\n"
                            "Pour un livre, ouvre un fichier EPUB avec Grimoire ou touche +." if not data.library
+                           else f"Rien dans « {label} » pour l'instant." if not on_shelf
                            else f"Rien dans « {dict(FILTERS)[self.filter]} ».")
+
+    def _resume(self) -> None:
+        e = self._resume_target
+        if not e:
+            return
+        item, p = e[0], e[5]
+        if item.source == books.SOURCE:
+            self.window.show_book_reader(item.slug)
+            return
+        details = self.ctrl.view(item.source, item.slug).details
+        if details is not None:
+            self.window.show_reader(item.source, details, p.last.chapter)
+        else:
+            self.window.show_series(item.source, item.slug, item.title, item.cover)
 
     def _open(self, cell: w.Cell) -> None:
         item = cell.payload
@@ -135,19 +353,19 @@ class LibraryTab(QWidget):
 
 
 class _ListingTab(QWidget):
-    """A grid fed by a Lister, with a "Toutes les sources" / one source choice."""
+    """A grid fed by a Lister, under a header."""
 
     def __init__(self, window, fetch):
         super().__init__()
         self.window, self.app, self.ctrl = window, window.app, window.ctrl
         self.lister = Lister(self.app.sources, fetch)
         self.source: str | None = None
+        self.ranked = False
+        self._selected: str | None = None
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(0, 8, 0, 0)
         self.top = QVBoxLayout()
         self.layout_.addLayout(self.top)
-        self.source_row = QHBoxLayout()
-        self.layout_.addLayout(self.source_row)
         self.status = w.label("", "hint")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.grid = w.CoverGrid(self.app)
@@ -161,38 +379,65 @@ class _ListingTab(QWidget):
         self.app.data_changed.connect(self._sources_changed)
         self._shown_count = 0
         self._enabled: tuple[str, ...] = ()
-        self._sources_changed()
 
     def enabled(self) -> list:
         return list(self.app.data.readable)
+
+    def source_picker(self) -> w.QPushButton:
+        """"Toutes les sources" or one of them, in a menu (hidden with a single source)."""
+        self.picker = w.chip("Toutes les sources ▾", checkable=False)
+        self.picker.clicked.connect(self._pick_menu)
+        return self.picker
+
+    def _pick_menu(self) -> None:
+        menu = QMenu(self)
+        for sid, name in [(None, "Toutes les sources")] + [(s.id, s.name) for s in self.enabled()]:
+            action = menu.addAction(name, lambda x=sid: self.pick_source(x))
+            action.setCheckable(True)
+            action.setChecked(sid == self.source)
+        menu.exec(self.picker.mapToGlobal(self.picker.rect().bottomLeft()))
 
     def _sources_changed(self) -> None:
         ids = tuple(s.id for s in self.enabled())
         if ids == self._enabled:
             return
         self._enabled = ids
-        w.clear_layout(self.source_row)
-        if len(ids) >= 2:
-            group = QButtonGroup(self)
-            for sid, name in [(None, "Toutes les sources")] + [(s.id, s.name) for s in self.enabled()]:
-                c = w.chip(name)
-                c.setChecked(sid == self.source)
-                c.clicked.connect(lambda _=False, x=sid: self.pick_source(x))
-                group.addButton(c)
-                self.source_row.addWidget(c)
-            self.source_row.addStretch()
+        if self.source not in ids:
+            self.source = None
+        if hasattr(self, "picker"):
+            self.picker.setVisible(len(ids) >= 2)
+            self._picker_text()
+        self.sources_changed()
         self.lister.clear()
         self.render()
+
+    def sources_changed(self) -> None:
+        pass
+
+    def _picker_text(self) -> None:
+        if hasattr(self, "picker"):
+            name = next((s.name for s in self.enabled() if s.id == self.source), "Toutes les sources")
+            self.picker.setText(f"{name} ▾")
 
     def scope(self) -> list[str]:
         return [self.source] if self.source else [s.id for s in self.enabled()]
 
     def pick_source(self, sid: str | None) -> None:
         self.source = sid
+        self._picker_text()
         self.restart()
 
     def restart(self) -> None:
         raise NotImplementedError
+
+    def mark_selected(self, key: str | None) -> None:
+        self._selected = key
+        for i in range(self.grid.count()):
+            item = self.grid.model_.item(i)
+            cell = item.data(Qt.ItemDataRole.UserRole)
+            if cell.selected != (cell.key == key):
+                cell.selected = cell.key == key
+                item.setData(cell, Qt.ItemDataRole.UserRole)
 
     def render(self) -> None:
         listing = self.lister.listing
@@ -203,8 +448,10 @@ class _ListingTab(QWidget):
             self._generation = listing.generation
         names = {s.id: s.name for s in self.app.data.sources}
         new = listing.items[self._shown_count:]
+        start = self._shown_count
         self.grid.append([w.Cell(f.key, f.series.title, f.series.cover, f.source, names.get(f.source) if show_source else None,
-                                 payload=f.series) for f in new])
+                                 badge=str(start + i + 1) if self.ranked else None, payload=f.series,
+                                 selected=f.key == self._selected) for i, f in enumerate(new)])
         self._shown_count = len(listing.items)
         errors = [f"{names.get(sid, sid)} : {e}" for sid, e in listing.errors]
         text = "Chargement…" if listing.loading else "\n".join(errors) if errors else (
@@ -221,35 +468,44 @@ class _ListingTab(QWidget):
 
 class DiscoverTab(_ListingTab):
     def __init__(self, window):
-        self.feed = "latest"
-        self.genre = None  # a Genre picked in the "Genres" menu: the feed is then that genre
+        self.feed = "popular"
+        self.genre = None  # a Genre picked in the "Genres" tab: the feed is then that genre
         self.genres: dict[str, tuple] = {}  # source id → its genres, read once from the site
         super().__init__(window, self._fetch)
-        row = QHBoxLayout()
-        group = QButtonGroup(self)
-        for fid, text in FEEDS:
-            c = w.chip(text)
-            c.setChecked(fid == self.feed)
-            c.clicked.connect(lambda _=False, f=fid: self._feed(f))
-            group.addButton(c)
-            row.addWidget(c)
-        self.genre_chip = w.chip("Genres ▾")
-        self.genre_chip.setToolTip("Les séries d'un genre (Action, Romance, Manhwa…)")
-        self.genre_chip.clicked.connect(self._pick_genre)
-        group.addButton(self.genre_chip)
-        row.addWidget(self.genre_chip)
-        row.addStretch()
-        self.top.addLayout(row)
+        header = QHBoxLayout()
+        header.addWidget(w.display("Découvrir"), 1)
+        header.addWidget(self.source_picker())
+        self.top.addLayout(header)
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setDrawBase(False)
+        for _, text in FEEDS:
+            self.tabs.addTab(text)
+        self.tabs.addTab("Genres ▾")
+        self.tabs.setCurrentIndex(0)
+        self.tabs.tabBarClicked.connect(self._tab_clicked)
+        self.top.addWidget(self.tabs)
+        self.ranked = True
+        self._sources_changed()
 
     def _fetch(self, src, page):
         if self.genre is not None:
             return src.genre(self.genre.id, page)
+        if self.feed == "added":
+            return src.added(page) if has_added(src) else _empty_page()
         return src.latest(page) if self.feed == "latest" else src.popular(page)
+
+    def _tab_clicked(self, index: int) -> None:
+        if index < len(FEEDS):
+            self._feed(FEEDS[index][0])
+        else:
+            self._pick_genre()
 
     def _feed(self, f: str) -> None:
         self.feed = f
         self.genre = None
-        self.genre_chip.setText("Genres ▾")
+        self.tabs.setTabText(len(FEEDS), "Genres ▾")
+        self.ranked = f == "popular"
         self.restart()
 
     def _load_genres(self, then=None) -> None:
@@ -277,7 +533,6 @@ class DiscoverTab(_ListingTab):
         run_async(load, done, lambda _e: then() if then else None)
 
     def _pick_genre(self) -> None:
-        self.genre_chip.setChecked(self.genre is not None)
         self._load_genres(self._genre_menu)
 
     def _genre_menu(self) -> None:
@@ -287,18 +542,25 @@ class DiscoverTab(_ListingTab):
                 names.setdefault(g.id, g)
         if not names:
             self.app.notice.emit("Aucun genre : les sources actives n'en proposent pas (ou le site ne répond pas)")
+            self._restore_tab()
             return
         menu = QMenu(self)
         for g in sorted(names.values(), key=lambda g: g.name.lower()):
             action = menu.addAction(g.name, lambda g=g: self._genre(g))
             action.setCheckable(True)
             action.setChecked(self.genre is not None and self.genre.id == g.id)
-        menu.exec(self.genre_chip.mapToGlobal(self.genre_chip.rect().bottomLeft()))
+        rect = self.tabs.tabRect(len(FEEDS))
+        if menu.exec(self.tabs.mapToGlobal(rect.bottomLeft())) is None:
+            self._restore_tab()
+
+    def _restore_tab(self) -> None:
+        self.tabs.setCurrentIndex(len(FEEDS) if self.genre else next(i for i, (f, _) in enumerate(FEEDS) if f == self.feed))
 
     def _genre(self, g) -> None:
         self.genre = g
-        self.genre_chip.setText(f"{g.name} ▾")
-        self.genre_chip.setChecked(True)
+        self.ranked = False
+        self.tabs.setTabText(len(FEEDS), f"Genres : {g.name} ▾")
+        self.tabs.setCurrentIndex(len(FEEDS))
         self.restart()
 
     def scope_ids(self) -> list[str]:
@@ -317,21 +579,209 @@ class DiscoverTab(_ListingTab):
         if not self.lister.sources and self.enabled():
             self.restart()
 
+    def empty_text(self) -> str:
+        if self.feed == "added" and self.genre is None and self.enabled():
+            return "Les sources actives ne disent pas leurs ajouts récents."
+        return super().empty_text()
+
+
+def _empty_page():
+    from ..core.model import SeriesPage
+    return SeriesPage((), False)
+
 
 class SearchTab(_ListingTab):
+    """Recherche: the text, and the filters of the sites' search (on the left; hidden with the button)."""
+
     def __init__(self, window):
         self.query = ""
-        super().__init__(window, lambda src, page: src.search(self.query, page))
+        self.filters = SearchFilters()
+        self.specs: dict[str, FilterSpec | None] = {}  # source id → what its search filters on, read once
+        self._loading_specs = False
+        super().__init__(window, self._fetch)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        self.panel = QFrame()
+        self.panel.setObjectName("filters")
+        self.panel.setFixedWidth(300)
+        panel_layout = QVBoxLayout(self.panel)
+        panel_layout.setContentsMargins(0, 0, 12, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = QWidget()
+        self.panel_body = QVBoxLayout(inner)
+        self.panel_body.setContentsMargins(0, 0, 0, 0)
+        scroll.setWidget(inner)
+        panel_layout.addWidget(scroll)
+        body.addWidget(self.panel)
+
+        results = QVBoxLayout()
+        results.setContentsMargins(12, 0, 0, 0)
+        field_row = QHBoxLayout()
         self.field = QLineEdit()
-        self.field.setPlaceholderText("Rechercher dans toutes les sources (titre)…")
+        self.field.setPlaceholderText("Titre, auteur…")
         self.field.setClearButtonEnabled(True)
         self.field.returnPressed.connect(self.run)
-        self.top.addWidget(self.field)
+        field_row.addWidget(self.field, 1)
+        self.toggle = w.button("Filtres", "outlined", self._toggle_panel)
+        field_row.addWidget(self.toggle)
+        results.addLayout(field_row)
         self.web_row = QHBoxLayout()
-        self.top.addLayout(self.web_row)
+        results.addLayout(self.web_row)
+        # The grid, status and retry built by _ListingTab move under the field.
+        for widget in (self.status, self.retry, self.grid):
+            self.layout_.removeWidget(widget)
+        results.addWidget(self.status)
+        results.addWidget(self.retry, 0, Qt.AlignmentFlag.AlignCenter)
+        results.addWidget(self.grid, 1)
+        body.addLayout(results, 1)
+        self.layout_.addLayout(body, 1)
+        self._panel_auto = True  # follows the width until shown or hidden by hand
         self.app.data_changed.connect(self._web)
         self.field.textChanged.connect(lambda _t: self._web())
+        self._sources_changed()
         self._web()
+        self._build_filters()
+
+    # ---- fetching ----
+
+    def _fetch(self, src, page):
+        if self.specs.get(src.config.id) is not None:
+            return src.search(self.query, page, self.filters)
+        return src.search(self.query, page)
+
+    def searching(self) -> bool:
+        return bool(self.query) or self.filters.active
+
+    def restart(self) -> None:
+        if not self.searching():
+            self.lister.clear()
+            return
+        # Filters alone list a site's catalogue: only the sources that understand them.
+        self.lister.reset([sid for sid in self.scope() if self.query or self.specs.get(sid) is not None])
+
+    def run(self) -> None:
+        self.query = self.field.text().strip()
+        self.restart()
+
+    def set_filters(self, f: SearchFilters) -> None:
+        self.filters = f
+        self.query = self.field.text().strip()
+        self._build_filters()
+        self.restart()
+
+    def empty_text(self) -> str:
+        return "Tape un titre puis Entrée, ou choisis des filtres." if not self.searching() else "Aucun résultat."
+
+    def shown(self) -> None:
+        self.field.setFocus()
+        self._load_specs()
+
+    def sources_changed(self) -> None:
+        if hasattr(self, "panel_body"):
+            self._load_specs()
+            self._build_filters()
+
+    # ---- filters ----
+
+    def _load_specs(self) -> None:
+        missing = [s for s in (self.app.sources.get(c.id) for c in self.enabled())
+                   if s is not None and s.config.id not in self.specs]
+        if not missing or self._loading_specs:
+            return
+        self._loading_specs = True
+
+        def load():
+            out = {}
+            for s in missing:
+                try:
+                    out[s.config.id] = s.filters() if has_filters(s) else None
+                except Exception:  # noqa: BLE001 - a site down offers no filters
+                    out[s.config.id] = None
+            return out
+
+        def done(found):
+            self._loading_specs = False
+            self.specs.update(found)
+            self._build_filters()
+
+        def failed(_e):
+            self._loading_specs = False
+        run_async(load, done, failed)
+
+    def spec(self) -> FilterSpec:
+        specs = [self.specs[sid] for sid in self.scope() if self.specs.get(sid) is not None]
+
+        def merged(attr):
+            out = []
+            for sp in specs:
+                for o in getattr(sp, attr):
+                    if o not in out:
+                        out.append(o)
+            return tuple(out)
+        return FilterSpec(merged("types"), merged("sorts"), merged("statuses"), merged("genres"), any(sp.chapters for sp in specs))
+
+    def _section(self, title: str, options, is_on, on_click) -> None:
+        self.panel_body.addWidget(w.label(title.upper(), "overline"))
+        box = QWidget()
+        layout = w.FlowLayout(box)
+        for oid, text in options:
+            c = w.chip(text)
+            c.setChecked(is_on(oid))
+            c.clicked.connect(lambda _=False, x=oid: on_click(x))
+            layout.addWidget(c)
+        self.panel_body.addWidget(box)
+
+    def _build_filters(self) -> None:
+        w.clear_layout(self.panel_body)
+        f = self.filters
+        head = QHBoxLayout()
+        head.addWidget(w.label("Filtres", "heading"), 1)
+        if f.active:
+            head.addWidget(w.button("Réinitialiser", on_click=lambda: self.set_filters(SearchFilters())))
+        self.panel_body.addLayout(head)
+        enabled = self.enabled()
+        if len(enabled) > 1:
+            self._section("Sources", [(None, "Toutes")] + [(s.id, s.name) for s in enabled],
+                          lambda x: x == self.source, self.pick_source_filters)
+        spec = self.spec()
+        if spec.empty:
+            self.panel_body.addWidget(w.label("Chargement des filtres…" if self._loading_specs else "Ces sources n'ont pas de filtres.", "hint"))
+        else:
+            if spec.types:
+                self._section("Type", [(None, "Tout")] + [(o.id, o.label) for o in spec.types],
+                              lambda x: (x is None and not f.types) or x in f.types,
+                              lambda x: self.set_filters(_replace(f, types=frozenset() if x is None else _toggle(f.types, x))))
+            if spec.sorts:
+                self._section("Trier par", [(o.id, o.label) for o in spec.sorts], lambda x: x == f.sort,
+                              lambda x: self.set_filters(_replace(f, sort=None if f.sort == x else x)))
+            if spec.genres:
+                self._section("Genres · au moins un", [(g, g) for g in spec.genres], lambda x: x in f.genres,
+                              lambda x: self.set_filters(_replace(f, genres=_toggle(f.genres, x))))
+            if spec.statuses:
+                self._section("Statut", [(None, "Tous")] + [(o.id, o.label) for o in spec.statuses], lambda x: x == f.status,
+                              lambda x: self.set_filters(_replace(f, status=None if x is None or f.status == x else x)))
+            if spec.chapters:
+                self._section("Chapitres", [(None, "Tous")] + [(r[0], r[1]) for r in CHAPTER_RANGES], lambda x: x == f.chapters,
+                              lambda x: self.set_filters(_replace(f, chapters=None if x is None or f.chapters == x else x)))
+        self.panel_body.addStretch()
+        self.toggle.setText(f"Filtres · {f.count}" if f.count else "Filtres")
+
+    def pick_source_filters(self, sid) -> None:
+        self.source = sid
+        self._build_filters()
+        self.restart()
+
+    def _toggle_panel(self) -> None:
+        self._panel_auto = False
+        self.panel.setVisible(not self.panel.isVisible())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        # Wide enough, the filters stay on the left; narrow, they wait for the button.
+        if self._panel_auto:
+            self.panel.setVisible(self.width() >= 760)
 
     def _web(self) -> None:
         """Enabled web searches: the same search, opened in the default browser."""
@@ -346,20 +796,11 @@ class SearchTab(_ListingTab):
             self.web_row.addWidget(b)
         self.web_row.addStretch()
 
-    def run(self) -> None:
-        self.query = self.field.text().strip()
-        self.restart()
 
-    def restart(self) -> None:
-        if self.query:
-            self.lister.reset(self.scope())
-        else:
-            self.lister.clear()
-
-    def empty_text(self) -> str:
-        return "Tape un titre puis Entrée." if not self.query else f"Aucun résultat pour « {self.query} »."
-
-    def shown(self) -> None:
-        self.field.setFocus()
+def _toggle(values: frozenset, v: str) -> frozenset:
+    return values - {v} if v in values else values | {v}
 
 
+def _replace(f: SearchFilters, **changes) -> SearchFilters:
+    from dataclasses import replace
+    return replace(f, **changes)

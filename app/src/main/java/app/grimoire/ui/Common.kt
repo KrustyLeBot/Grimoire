@@ -8,6 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.Icon
@@ -20,8 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -53,8 +58,9 @@ fun Cover(url: String?, source: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * One series in a grid: cover with the title over a shadow, an optional badge (unread count).
- * [enabled] false greys it out (offline and nothing downloaded).
+ * One series in a grid: cover with an optional badge (unread count, rank), title and [subtitle]
+ * below it, and the reading [progress] (0–1) as a thin bar. [enabled] false greys it out (offline
+ * and nothing downloaded); [selected] rings it (the series shown next to the grid).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -65,38 +71,57 @@ fun SeriesCell(
     badge: String? = null,
     subtitle: String? = null,
     enabled: Boolean = true,
+    progress: Float? = null,
+    selected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
     Column(
-        Modifier.alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.medium)
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
+        Modifier.alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.small)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
+            .padding(if (selected) 4.dp else 0.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).clip(MaterialTheme.shapes.medium)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.7f).clip(MaterialTheme.shapes.small)) {
             Cover(cover, source, Modifier.matchParentSize())
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f)),
-                ),
-            )
-            Text(
-                title, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-            )
             if (badge != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = MaterialTheme.shapes.small, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                ) { Text(badge, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) }
+                    shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                ) { Text(badge, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)) }
             }
         }
+        Text(
+            title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 6.dp),
+        )
         if (subtitle != null) {
             Text(
                 subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
+        if (progress != null) {
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) }, drawStopIndicator = {}, gapSize = 0.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 5.dp).height(3.dp),
+            )
+        }
+    }
+}
+
+/** Serif titles (Noto Serif on Android), as in the reading apps. */
+val TitleFont = FontFamily.Serif
+
+/** A screen's big title, with its actions on the right. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text, style = MaterialTheme.typography.headlineSmall, fontFamily = TitleFont, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        actions()
     }
 }
 

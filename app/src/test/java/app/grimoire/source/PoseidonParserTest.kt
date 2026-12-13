@@ -101,4 +101,25 @@ class PoseidonParserTest {
         assertTrue(page.hasNext)
         assertFalse(PoseidonParser.genre(html, "action", 28) { it }.hasNext)
     }
+
+    @Test
+    fun filterTags() {
+        val html = """<script>self.__next_f.push([1,"5:[\"${'$'}\",\"${'$'}L9\",null,{\"allTags\":[\"Académie\",\"Action\",\"Arts Martiaux\"],\"allTypes\":[\"MANGA\",\"MANHWA\"]}]"])</script>"""
+        val (genres, types) = PoseidonParser.filterTags(html)
+        assertEquals(listOf("Académie", "Action", "Arts Martiaux"), genres)
+        assertEquals(listOf("MANGA", "MANHWA"), types)
+        assertEquals("Manhwa", PoseidonParser.typeLabel("MANHWA"))
+    }
+
+    @Test
+    fun searchUrl() {
+        val base = "https://poseidon-scans.net"
+        assertEquals("$base/series?search=solo+leveling&page=2", PoseidonParser.searchUrl(base, " solo leveling ", 2))
+        val filters = SearchFilters(types = setOf("MANGA"), genres = setOf("Romance", "Action"), sort = "popular", status = "en cours", chapters = ChapterRange.FROM_50)
+        assertEquals(
+            "$base/series?tags=MANGA%2CAction%2CRomance&sortBy=popular&status=en+cours&minChapters=50&maxChapters=200",
+            PoseidonParser.searchUrl(base, "", 1, filters),
+        )
+        assertEquals("$base/series", PoseidonParser.searchUrl(base, "", 1))
+    }
 }

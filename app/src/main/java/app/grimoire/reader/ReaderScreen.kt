@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -270,8 +271,11 @@ private fun ScrollReader(model: ReaderModel, content: Loaded.Images, onMenu: () 
                 translationX = offsetX
             },
         ) {
+            // On a wide screen (a phone on its side, a Fold opened) the strip keeps a readable width.
             itemsIndexed(content.pages, key = { i, _ -> "${model.chapter.id}-$i" }) { _, p ->
-                Page(p, content.headers, Modifier.fillMaxWidth(), ContentScale.FillWidth)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Page(p, content.headers, Modifier.widthIn(max = 720.dp).fillMaxWidth(), ContentScale.FillWidth)
+                }
             }
             item(key = "end-${model.chapter.id}") { ChapterEnd(model) }
         }
@@ -395,7 +399,10 @@ private fun TextReader(model: ReaderModel, content: Loaded.Text, size: Int, onMe
             .pointerInput(Unit) { detectTapGestures(onTap = { onMenu() }) },
     ) {
         itemsIndexed(content.paragraphs) { _, p ->
-            Text(p, fontSize = size.sp, lineHeight = (size * 1.5f).sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(bottom = 12.dp))
+            // Lines stay short enough to read on a wide screen.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Text(p, fontSize = size.sp, lineHeight = (size * 1.5f).sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 12.dp))
+            }
         }
         item { ChapterEndText(model) }
     }

@@ -9,14 +9,24 @@ same self-update, same Proton Drive sync through Synchrotron.
 
 ## Features
 
-- **Bibliothèque**: series being read, with unread counts and the next chapter to read. Offline,
-  only what is downloaded can be opened; the rest is greyed out.
-- **Découvrir**: latest or popular series across every enabled source (or one), interleaved, or
-  the series of one genre (Action, Romance, Manhwa…) for sources that list them so (Poseidon Scans).
+- **Responsive**: the same screens fit a phone, a folded or unfolded foldable, a tablet and a
+  window, in portrait and landscape: navigation bar at the bottom when narrow (< 600 dp / 640 px),
+  rail on the left when wider; from 840 dp (Android) or 1280 px (Windows) a series opens beside the
+  list instead of over it. A series page shows its details in a column next to the chapters once
+  there is room (600 dp / 820 px).
+- **Bibliothèque**: shelves Mangas / Webtoons / Livres with counts, filters En cours / Non lus (not
+  started) / Toutes / Terminées, a « Reprendre » card for the last chapter or book in progress, and
+  covers with their progress bar. Offline, only what is downloaded can be opened; the rest is greyed out.
+- **Découvrir**: Populaires, Nouveaux chapitres or Ajouts récents across every enabled source (or
+  one), interleaved, or the series of one genre (Action, Romance, Manhwa…) for sources that list
+  them so (Poseidon Scans).
 - Coming back from a series finds the list (library, Découvrir, Recherche) where it was. A series
-  being read opens its chapter list on the chapter in progress; the count, the newest chapter and
+  being read opens its chapter list on the chapter in progress (highlighted, with its page),
+  filtered Tous / Non lus / Téléchargés; the count, the newest chapter and
   jumps to either stay visible above the list.
-- **Recherche**: search everywhere, or in one source. Enabled *web searches* (a source type: a
+- **Recherche**: search everywhere, or in one source, with the site's filters where it has some
+  (Poseidon Scans: type, sort, genres, status, number of chapters), in a panel on the left when
+  wide or a sheet / toggle when narrow; filters alone list the catalogue. Enabled *web searches* (a source type: a
   site address with `{q}`) add a chip per site that opens the same search in the default browser.
 - **Historique** (in Paramètres): last chapters read, by day.
 - **Lecteur**: vertical scroll (webtoons) or pages (manga, optional right-to-left), zoom, keeps the

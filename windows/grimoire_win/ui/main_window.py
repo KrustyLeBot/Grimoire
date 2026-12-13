@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
     def back(self) -> None:
         current = self.stack.currentWidget()
         if current is self.home:
+            self.home.close_side()  # the series shown next to the grid
             return
         if hasattr(current, "closing"):
             current.closing()
@@ -119,7 +120,11 @@ class MainWindow(QMainWindow):
             top.shown()
 
     def show_series(self, source: str, slug: str, title: str, cover: str | None) -> None:
-        self.open(SeriesScreen(self, source, slug, title, cover))
+        """From the home screen of a wide window, the series opens next to the grid; otherwise over it."""
+        if self.stack.currentWidget() is self.home and self.home.wide():
+            self.home.show_side(SeriesScreen(self, source, slug, title, cover))
+        else:
+            self.open(SeriesScreen(self, source, slug, title, cover))
 
     def show_reader(self, source: str, details, chapter_id: str) -> None:
         if any(not c.locked for c in details.chapters):

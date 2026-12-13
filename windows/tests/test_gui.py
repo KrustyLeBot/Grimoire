@@ -35,10 +35,30 @@ def window(qapp, tmp_path):
 
 
 def test_library_shows_series_and_books(window):
-    grid = window.home.library.grid
-    assert grid.count() == 2
-    titles = {grid.model_.item(i).data(0x0100).title for i in range(grid.count())}
-    assert titles == {"Solo Leveling", "Le Petit Prince"}
+    lib = window.home.library
+    titles = lambda: [lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())]  # noqa: E731
+    assert titles() == ["Solo Leveling"]  # first shelf with something: Webtoons, "En cours"
+    assert lib.resume.isVisibleTo(lib)
+    lib._shelf(Kind.NOVEL)
+    assert titles() == []  # the book is not started
+    lib._filter("unread")
+    assert titles() == ["Le Petit Prince"]
+    lib._filter("all")
+    lib._shelf(Kind.MANGA)
+    assert titles() == []
+
+
+def test_series_opens_beside_the_home_on_a_wide_window(qapp, window):
+    window.resize(1500, 900)
+    window.show()
+    qapp.processEvents()
+    window.show_series("poseidon-scans", "solo", "Solo Leveling", None)
+    assert window.stack.currentWidget() is window.home and window.home.side_key() == "poseidon-scans:solo"
+    window.back()
+    assert window.home.side_key() is None
+    window.resize(500, 800)
+    qapp.processEvents()
+    assert window.home.rail_at_bottom(), (window.width(), window.home.width())
 
 
 def test_screens_open_and_close(window):
@@ -116,9 +136,29 @@ def test_discover_by_genre(window):
     tab = window.home.discover
     tab.genres["poseidon-scans"] = (Genre("action", "Action"),)
     tab._genre(Genre("action", "Action"))
-    assert tab.scope() == ["poseidon-scans"] and tab.genre_chip.text() == "Action ▾"
+    assert tab.scope() == ["poseidon-scans"] and tab.tabs.tabText(tab.tabs.count() - 1) == "Genres : Action ▾"
     tab._genre(Genre("autre", "Autre"))
     assert tab.scope() == []
     tab._feed("latest")
     assert tab.genre is None and tab.scope() == ["poseidon-scans"]
     tab.lister.clear()
+
+
+def test_series_in_two_columns_and_chapter_filters(qapp, window):
+    window.resize(1000, 800)
+    window.show()
+    window.show_series("poseidon-scans", "solo", "Solo Leveling", None)
+    qapp.processEvents()
+    series = window.stack.currentWidget()
+    assert series.divider.isVisible()  # wide: details on the left, chapters on the right
+    assert series.read_button.text() == "Lire la suite · Chapitre 2"  # chapter 1 is read
+    current = series.list.item(0).text()
+    assert current.startswith("Chapitre 2") and "En cours" in current
+    series._filter("unread")
+    assert series.list.count() == 1 and series.list.item(0).text().startswith("Chapitre 2")
+    series._filter("downloaded")
+    assert series.list.count() == 0
+    window.resize(560, 800)
+    qapp.processEvents()
+    assert not series.divider.isVisible()
+    window.back()

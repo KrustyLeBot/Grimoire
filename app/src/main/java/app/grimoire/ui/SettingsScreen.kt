@@ -40,7 +40,8 @@ import app.grimoire.suite.SyncSettings
 import app.grimoire.suite.UpdateSettings
 
 @Composable
-fun SettingsScreen(vm: MainViewModel) {
+/** [embedded]: the home screen's "Paramètres" destination, without a back arrow. */
+fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
     val settings = vm.app.settings
     var rtl by remember { mutableStateOf(settings.rightToLeft) }
     var keepOn by remember { mutableStateOf(settings.keepScreenOn) }
@@ -51,7 +52,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val bookBytes = remember { vm.app.books.sizeBytes() }
     var bookTheme by remember { mutableStateOf(BookTheme.of(settings.bookTheme)) }
 
-    Scaffold(topBar = { SuiteTopBar("Paramètres", onBack = { vm.back() }) }) { padding ->
+    Scaffold(topBar = { SuiteTopBar("Paramètres", onBack = if (embedded) null else ({ vm.back() })) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SectionTitle("Sources")
             SettingsCard {

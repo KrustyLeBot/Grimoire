@@ -73,6 +73,15 @@ def stylesheet(s: Scheme) -> str:
     QToolTip {{ background: {s.surface_high}; color: {s.on_surface}; border: 1px solid {s.outline_variant}; }}
     QLabel#title {{ font-size: 16pt; font-weight: 700; }}
     QLabel#heading {{ font-size: 15pt; font-weight: 700; }}
+    QLabel#display {{ font-family: "Georgia", "Cambria", serif; font-size: 19pt; font-weight: 700; }}
+    QLabel#overline {{ color: {s.on_surface_variant}; font-size: 8pt; font-weight: 700; letter-spacing: 1px; }}
+    QFrame#rail {{ background: {s.surface_container}; }}
+    QToolButton#navItem {{ border-radius: 14px; padding: 6px 4px; min-width: 72px; color: {s.on_surface_variant}; font-size: 8pt; }}
+    QToolButton#navItem:checked {{ background: {s.secondary_container}; color: {s.on_secondary_container}; font-weight: 700; }}
+    QPushButton#segment {{ border: 1px solid {s.outline}; border-radius: 0; padding: 6px 12px; color: {s.on_surface}; }}
+    QPushButton#segment:checked {{ background: {s.secondary_container}; color: {s.on_secondary_container}; font-weight: 700; }}
+    QFrame#side {{ border-left: 1px solid {s.outline_variant}; }}
+    QFrame#filters {{ border-right: 1px solid {s.outline_variant}; }}
     QLabel#section {{ color: {s.primary}; font-weight: 600; }}
     QLabel#hint {{ color: {s.on_surface_variant}; }}
     QLabel#error {{ color: {s.error}; }}
