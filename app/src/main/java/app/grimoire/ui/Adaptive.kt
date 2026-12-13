@@ -78,7 +78,7 @@ fun HomeFrame(vm: MainViewModel, reserveSide: Boolean, content: @Composable () -
                 NavigationBar {
                     Tab.entries.forEach { t ->
                         NavigationBarItem(
-                            selected = vm.tab == t, onClick = { vm.tab = t },
+                            selected = vm.tab == t, onClick = { vm.selectTab(t) },
                             icon = { Icon(t.icon, null) },
                             label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
@@ -92,7 +92,7 @@ fun HomeFrame(vm: MainViewModel, reserveSide: Boolean, content: @Composable () -
                 NavigationRail(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Tab.entries.forEach { t ->
                         NavigationRailItem(
-                            selected = vm.tab == t, onClick = { vm.tab = t },
+                            selected = vm.tab == t, onClick = { vm.selectTab(t) },
                             icon = { Icon(t.icon, null) },
                             label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.padding(vertical = 4.dp),

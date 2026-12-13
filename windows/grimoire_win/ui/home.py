@@ -40,7 +40,7 @@ class HomeScreen(QWidget):
             self.nav.addButton(b)
             self.nav_items.append(b)
             self.rail_layout.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
-        settings = w.nav_item("tune", "Paramètres", window.show_settings)
+        settings = w.nav_item("tune", "Paramètres", lambda: (self.close_side(), window.show_settings()))
         settings.setCheckable(False)
         self.nav_items.append(settings)
         self.rail_layout.addWidget(settings, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -77,6 +77,8 @@ class HomeScreen(QWidget):
         self.refresh_banners()
 
     def _tab(self, index: int) -> None:
+        if index != self.pages.currentIndex():
+            self.close_side()  # the series or book beside the list belonged to the other tab
         self.nav_items[index].setChecked(True)
         self.pages.setCurrentIndex(index)
         self.pages.currentWidget().shown()
