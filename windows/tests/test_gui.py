@@ -58,8 +58,14 @@ def test_screens_open_and_close(window):
     window.show_sources()
     window.show_source("poseidon-scans")
     window.back()
+    from grimoire_win.core import ops
+    from grimoire_win.core.model import SourceConfig
+    window.app.store.update(ops.save_source(SourceConfig("web", "web", "Site", "https://s/{q}")))
+    window.show_source("web")
+    window.back()
     window.back()
     assert window.stack.currentWidget() is window.home
+    assert [s.id for s in window.home.search.enabled()] == ["poseidon-scans"]
 
 
 def test_marks_reach_the_file(window):

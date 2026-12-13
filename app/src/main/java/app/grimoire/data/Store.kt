@@ -52,7 +52,6 @@ class Store(private val context: Context) {
             val sources = read(SOURCES)
             AppData(
                 sources = sources?.let(Codec::sources) ?: defaultSources(),
-                webSearches = sources?.let(Codec::webSearches).orEmpty(),
                 library = read(LIBRARY)?.let(Codec::library).orEmpty(),
                 progress = read(PROGRESS)?.let(Codec::progress).orEmpty(),
             ).also { _error.value = null }
@@ -95,9 +94,7 @@ class Store(private val context: Context) {
     private fun write() {
         val now = _data.value
         try {
-            if (now.sources != written.sources || now.webSearches != written.webSearches) {
-                save(SOURCES, Codec.sources(now.sources, now.webSearches))
-            }
+            if (now.sources != written.sources) save(SOURCES, Codec.sources(now.sources))
             if (now.library != written.library) save(LIBRARY, Codec.library(now.library))
             if (now.progress != written.progress) save(PROGRESS, Codec.progress(now.progress))
             if (now != written) ensureSyncIgnore()
@@ -138,7 +135,7 @@ class Store(private val context: Context) {
     }
 
     /** A fresh install starts with the built-in catalog's sources, ready to browse. */
-    private fun defaultSources() = Catalog.types.map { SourceConfig(it.id, it.id, it.name, it.defaultBaseUrl) }
+    private fun defaultSources() = Catalog.types.filter { it.create != null }.map { SourceConfig(it.id, it.id, it.name, it.defaultBaseUrl) }
 
     private companion object {
         const val SOURCES = "sources.json"

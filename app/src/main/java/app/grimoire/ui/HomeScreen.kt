@@ -219,7 +219,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
 @Composable
 private fun DiscoverTab(vm: MainViewModel, online: Boolean) {
     val data by vm.data.collectAsState()
-    val enabled = data.sources.filter { it.enabled }
+    val enabled = data.readable
     LaunchedEffect(online, enabled.map { it.id }) {
         val l = vm.discover.listing
         if (online && enabled.isNotEmpty() && (l.items.isEmpty() || vm.discover.sources.isEmpty()) && !l.loading) vm.discover()
@@ -240,7 +240,7 @@ private fun DiscoverTab(vm: MainViewModel, online: Boolean) {
 @Composable
 private fun SearchTab(vm: MainViewModel, online: Boolean) {
     val data by vm.data.collectAsState()
-    val enabled = data.sources.filter { it.enabled }
+    val enabled = data.readable
     var text by rememberSaveable { mutableStateOf(vm.query) }
     val scopeName = vm.searchSource?.let { id -> enabled.firstOrNull { it.id == id }?.name }
     Column(Modifier.fillMaxSize()) {
@@ -257,13 +257,13 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
         )
         SourceChips(vm, vm.searchSource, online) { vm.search(text, it) }
-        // Configured websites: the same search, opened inside Grimoire (books found there land in the library).
+        // Enabled web searches: the same search, opened in the phone's browser.
         if (data.webSearches.isNotEmpty() && text.isNotBlank()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(data.webSearches.size) { i ->
                     val w = data.webSearches[i]
                     AssistChip(
-                        onClick = { vm.openWeb(w, text) }, enabled = online,
+                        onClick = { vm.searchWeb(w, text) }, enabled = online,
                         label = { Text(w.name, maxLines = 1) },
                         leadingIcon = { Icon(Icons.Default.Public, null, Modifier.size(18.dp)) },
                     )
@@ -283,7 +283,7 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
 @Composable
 private fun SourceChips(vm: MainViewModel, selected: String?, online: Boolean, onPick: (String?) -> Unit) {
     val data by vm.data.collectAsState()
-    val enabled = data.sources.filter { it.enabled }
+    val enabled = data.readable
     if (enabled.size < 2) return
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { FilterChip(selected == null, { onPick(null) }, { Text("Toutes les sources") }, enabled = online) }

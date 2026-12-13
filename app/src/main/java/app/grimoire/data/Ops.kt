@@ -75,10 +75,4 @@ object Ops {
     }
 
     fun removeSource(id: String): (AppData) -> AppData = { d -> d.copy(sources = d.sources.filterNot { it.id == id }) }
-
-    fun saveWebSearch(index: Int?, search: WebSearch): (AppData) -> AppData = { d ->
-        d.copy(webSearches = if (index == null || index !in d.webSearches.indices) d.webSearches + search else d.webSearches.toMutableList().also { it[index] = search })
-    }
-
-    fun removeWebSearch(index: Int): (AppData) -> AppData = { d -> d.copy(webSearches = d.webSearches.filterIndexed { i, _ -> i != index }) }
 }

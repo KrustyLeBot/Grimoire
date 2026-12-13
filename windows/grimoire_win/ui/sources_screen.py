@@ -7,8 +7,8 @@ from dataclasses import replace
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QMenu, QMessageBox, QScrollArea, QVBoxLayout, QWidget
 
-from ..core import ops
-from ..core.model import SourceConfig
+from ..core import codec, ops
+from ..core.model import SourceConfig, valid_web_url
 from ..services.async_util import run_async
 from ..sources import catalog
 from ..sources.http import describe
@@ -43,7 +43,8 @@ class SourcesScreen(QWidget):
             row = QHBoxLayout()
             col = QVBoxLayout()
             col.addWidget(w.label(s.name, wrap=False))
-            col.addWidget(w.label(s.base_url.removeprefix("https://") + ("" if s.enabled else " · désactivée"), "hint"))
+            kind = "Recherche web · " if s.is_web else ""
+            col.addWidget(w.label(kind + s.base_url.removeprefix("https://") + ("" if s.enabled else " · désactivée"), "hint"))
             row.addLayout(col, 1)
             enabled = QCheckBox("Active")
             enabled.setChecked(s.enabled)
@@ -53,21 +54,20 @@ class SourcesScreen(QWidget):
             card.body.addLayout(row)
             self.body.addWidget(card)
         self.body.addWidget(w.label("Les sources sont intégrées à l'application ; une nouvelle sorte de source arrive avec une mise à jour. "
+                                    "Une recherche web est un site où chercher un livre (titre, auteur, ISBN) depuis Recherche ou la "
+                                    "page d'un livre : elle s'ouvre dans le navigateur par défaut. "
                                     "Leur réglage est enregistré dans le dossier Grimoire et suit sur tes appareils.", "hint"))
         self.body.addStretch()
 
     def _add(self) -> None:
         menu = QMenu(self)
         for t in catalog.TYPES:
-            menu.addAction(f"{t.name} ({t.lang.upper()}) — {t.description}", lambda t=t: self._create(t))
+            lang = f" ({t.lang.upper()})" if t.lang else ""
+            menu.addAction(f"{t.name}{lang} — {t.description}", lambda t=t: self._create(t))
         menu.exec(self.cursor().pos())
 
     def _create(self, t) -> None:
-        taken = {s.id for s in self.app.data.sources}
-        n = 1
-        while (t.id if n == 1 else f"{t.id}-{n}") in taken:
-            n += 1
-        sid = t.id if n == 1 else f"{t.id}-{n}"
+        sid = codec.new_id(t.id, {s.id for s in self.app.data.sources})
         self.app.store.update(ops.save_source(SourceConfig(sid, t.id, t.name, t.default_base_url,
                                                            options=tuple((o.key, str(o.default).lower()) for o in t.options))))
         self.window.show_source(sid)
@@ -90,19 +90,31 @@ class SourceEditScreen(QWidget):
             body.addWidget(w.label("Source introuvable.", "hint"))
             root.addStretch()
             return
+        web = config.is_web
         card = w.Card()
         card.body.addWidget(w.label(t.name if t else config.type, "section"))
         self.name = QLineEdit(config.name)
         self.name.setPlaceholderText("Nom")
         self.url = QLineEdit(config.base_url)
-        self.url.setPlaceholderText("Adresse du site")
+        self.url.setPlaceholderText("https://exemple.com/s/{q}" if web else "Adresse du site")
         card.body.addWidget(self.name)
         card.body.addWidget(self.url)
-        card.body.addWidget(w.label(f"Ces sites changent parfois d'adresse : mets la nouvelle ici. Par défaut : "
-                                    f"{t.default_base_url if t else '—'}", "hint"))
+        if web:
+            card.body.addWidget(w.label("Écris {q} là où va la recherche (titre, auteur ou ISBN), par exemple "
+                                        "https://exemple.com/s/{q}. Elle s'ouvre dans le navigateur par défaut, avec tes comptes.", "hint"))
+        else:
+            card.body.addWidget(w.label(f"Ces sites changent parfois d'adresse : mets la nouvelle ici. Par défaut : "
+                                        f"{t.default_base_url if t else '—'}", "hint"))
+        enabled = QCheckBox("Activée")
+        enabled.setChecked(config.enabled)
+        enabled.toggled.connect(lambda v: self._enable(v))
+        card.body.addWidget(enabled)
         row = QHBoxLayout()
         row.addWidget(w.button("Enregistrer", "primary", self._save))
-        row.addWidget(w.button("Tester", "outlined", self._test))
+        if web:
+            row.addWidget(w.button("Essayer", "outlined", self._try))
+        else:
+            row.addWidget(w.button("Tester", "outlined", self._test))
         row.addStretch()
         card.body.addLayout(row)
         self.test_result = w.label("", "hint")
@@ -128,7 +140,8 @@ class SourceEditScreen(QWidget):
             body.addWidget(card)
         card = w.Card()
         card.body.addWidget(w.label("Supprimer", "section"))
-        card.body.addWidget(w.label("Ta bibliothèque et tes lectures sont gardées ; elles reviennent si tu rajoutes la source.", "hint"))
+        card.body.addWidget(w.label("Le site n'est plus proposé dans Recherche ni sur la page des livres." if web else
+                                    "Ta bibliothèque et tes lectures sont gardées ; elles reviennent si tu rajoutes la source.", "hint"))
         card.body.addWidget(w.button("Supprimer la source", "outlined", self._remove), 0, Qt.AlignmentFlag.AlignLeft)
         body.addWidget(card)
         root.addStretch()
@@ -138,10 +151,27 @@ class SourceEditScreen(QWidget):
 
     def _save(self) -> None:
         c = self._config()
-        url = self.url.text().strip().rstrip("/")
-        if c and url.startswith("http"):
-            self.app.store.update(ops.save_source(replace(c, name=self.name.text().strip() or c.name, base_url=url)))
-            self.app.notice.emit("Source enregistrée")
+        if not c:
+            return
+        # A web search's address ends with its {q} or its parameters: kept as typed.
+        url = self.url.text().strip() if c.is_web else self.url.text().strip().rstrip("/")
+        if not (valid_web_url(url) if c.is_web else url.startswith("http")):
+            self.app.notice.emit("Adresse invalide : écris {q} là où va la recherche" if c.is_web else "Adresse invalide")
+            return
+        self.app.store.update(ops.save_source(replace(c, name=self.name.text().strip() or c.name, base_url=url)))
+        self.app.notice.emit("Source enregistrée")
+
+    def _enable(self, value: bool) -> None:
+        c = self._config()
+        if c:
+            self.app.store.update(ops.save_source(replace(c, enabled=value)))
+
+    def _try(self) -> None:
+        c = self._config()
+        if c and valid_web_url(c.base_url):
+            self.window.open_in_browser(c.search_url("Le Petit Prince"))
+        else:
+            self.app.notice.emit("Enregistre d'abord une adresse avec {q}")
 
     def _option(self, key: str, value: bool) -> None:
         c = self._config()

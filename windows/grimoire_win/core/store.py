@@ -42,7 +42,6 @@ class Store:
             sources = self._read(SOURCES)
             loaded = AppData(
                 sources=codec.decode_sources(sources) if sources is not None else self._default_sources(),
-                web_searches=codec.decode_web_searches(sources) if sources is not None else (),
                 library=codec.decode_library(self._read(LIBRARY) or '{"items": []}'),
                 progress=codec.decode_progress(self._read(PROGRESS) or '{"series": {}}'),
             )
@@ -84,7 +83,7 @@ class Store:
 
     def _texts(self, d: AppData) -> dict[str, str]:
         return {
-            SOURCES: codec.encode_sources(d.sources, d.web_searches),
+            SOURCES: codec.encode_sources(d.sources),
             LIBRARY: codec.encode_library(d.library),
             PROGRESS: codec.encode_progress(d.progress),
         }
@@ -93,8 +92,8 @@ class Store:
         now = self.data
         try:
             self.root.mkdir(parents=True, exist_ok=True)
-            if now.sources != self._written.sources or now.web_searches != self._written.web_searches:
-                self._save(SOURCES, codec.encode_sources(now.sources, now.web_searches))
+            if now.sources != self._written.sources:
+                self._save(SOURCES, codec.encode_sources(now.sources))
             if now.library != self._written.library:
                 self._save(LIBRARY, codec.encode_library(now.library))
             if now.progress != self._written.progress:

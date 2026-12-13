@@ -2,6 +2,8 @@ package app.grimoire.data
 
 import app.grimoire.source.Kind
 import app.grimoire.source.SourceConfig
+import app.grimoire.source.WebSearch
+import app.grimoire.source.isWeb
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,26 +11,42 @@ import org.json.JSONObject
 object Codec {
     const val FORMAT_VERSION = 1
 
-    /** sources.json holds the sources and the web searches. */
-    fun sources(list: List<SourceConfig>, searches: List<WebSearch> = emptyList()): String = root().put(
+    /** sources.json holds the sources, web searches included (type "web"). */
+    fun sources(list: List<SourceConfig>): String = root().put(
         "sources",
         JSONArray(list.map { s ->
             JSONObject().put("id", s.id).put("type", s.type).put("name", s.name).put("baseUrl", s.baseUrl)
                 .put("enabled", s.enabled).put("options", JSONObject(s.options as Map<*, *>))
         }),
-    ).put("web_searches", JSONArray(searches.map { JSONObject().put("name", it.name).put("url", it.url) })).toString(2)
+    ).toString(2)
 
-    fun webSearches(text: String): List<WebSearch> =
-        objects(check(text).optJSONArray("web_searches")).map { WebSearch(it.optString("name"), it.getString("url")) }
-
-    fun sources(text: String): List<SourceConfig> = objects(check(text).optJSONArray("sources")).map { o ->
-        val options = o.optJSONObject("options")
-        SourceConfig(
-            id = o.getString("id"), type = o.getString("type"), name = o.optString("name"), baseUrl = o.getString("baseUrl"),
-            enabled = o.optBoolean("enabled", true),
-            options = options?.keys()?.asSequence()?.associateWith { options.getString(it) }.orEmpty(),
-        )
+    /**
+     * The sources. Older versions kept the web searches apart (`web_searches`: name and url): they
+     * come back as enabled sources of type "web", and are written with the others from then on.
+     */
+    fun sources(text: String): List<SourceConfig> {
+        val root = check(text)
+        val list = objects(root.optJSONArray("sources")).map { o ->
+            val options = o.optJSONObject("options")
+            SourceConfig(
+                id = o.getString("id"), type = o.getString("type"), name = o.optString("name"), baseUrl = o.getString("baseUrl"),
+                enabled = o.optBoolean("enabled", true),
+                options = options?.keys()?.asSequence()?.associateWith { options.getString(it) }.orEmpty(),
+            )
+        }
+        val taken = list.map { it.id }.toMutableSet()
+        val legacy = objects(root.optJSONArray("web_searches"))
+            .filter { o -> list.none { it.isWeb && it.baseUrl == o.getString("url") } }
+            .map { o ->
+                val id = newId(WebSearch.TYPE.id, taken).also { taken += it }
+                SourceConfig(id, WebSearch.TYPE.id, o.optString("name").ifBlank { WebSearch.TYPE.name }, o.getString("url"))
+            }
+        return list + legacy
     }
+
+    /** "type", then "type-2", "type-3"… : the first id not [taken]. */
+    fun newId(type: String, taken: Set<String>): String =
+        generateSequence(1) { it + 1 }.map { if (it == 1) type else "$type-$it" }.first { it !in taken }
 
     fun library(list: List<LibraryItem>): String = root().put(
         "items",

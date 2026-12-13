@@ -1,4 +1,4 @@
-"""A website inside Grimoire: a configured web search, a book's download page, a source's login.
+"""A website inside Grimoire: a source's login (web searches and download pages open in the default browser).
 One persistent profile: logins survive restarts, and its cookies feed the app's HTTP client (an
 anti-bot page or a premium login passed here works for the sources too). The windows a site opens (a
 login with Google or Apple, a "connect" button, a link for a new tab) open as windows of their own, in

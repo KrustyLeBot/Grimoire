@@ -47,6 +47,6 @@ class SourceType:
     lang: str
     description: str
     default_base_url: str
-    create: Callable[[SourceConfig, Http], Source]
+    create: Callable[[SourceConfig, Http], Source] | None  # None: a web search, which only opens the browser
     options: tuple[OptionSpec, ...] = field(default=())
     has_login: bool = False

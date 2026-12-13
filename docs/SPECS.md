@@ -21,7 +21,7 @@ the app and stored in a synced file. A new source type comes with an app update.
 | Feature | Behaviour |
 |---|---|
 | Navigation | Tabs Bibliothèque, Découvrir, Recherche. Paramètres (gear) holds Sources, Historique and the settings. |
-| Sources | Paramètres › Sources lists the added sources. "Ajouter une source" picks a type from the built-in catalog; each source has a name, a base URL (sites change domain), options, a WebView login when the site has accounts, and "Tester". Sources can be disabled or removed. |
+| Sources | Paramètres › Sources lists the added sources. "Ajouter une source" picks a type from the built-in catalog; each source has a name, a base URL (sites change domain), options, a WebView login when the site has accounts, and "Tester". Sources can be disabled or removed. The "Recherche web" type is a site to search on (address with `{q}`): enabled, it adds a chip in Recherche and a button on a book's page, both opening the default browser. |
 | Découvrir | Récents or Populaires across every enabled source (pages of each source interleaved) or one source picked with a chip. Covers in a grid, infinite scroll; a failing source shows its error without hiding the others. |
 | Search | Searches every enabled source at once, or the one picked; same grid. |
 | Series page | Cover, title, author/artist, status, genres, description, "Lire"/"Continuer", add/remove from library, chapter list. Chapters already read are dimmed. |
@@ -44,7 +44,10 @@ private storage and move to the folder once access is given (a file already in t
 All files are JSON with `format_version: 1`, written atomically (`.<name>.synctmp-<uuid>`, flushed to disk, then renamed over the file; a parse failure is read again once before being reported). An unreadable
 file is reported and never overwritten.
 
-- `sources.json` — `{"format_version":1,"sources":[{"id","type","name","baseUrl","enabled","options":{…}}]}`
+- `sources.json` — `{"format_version":1,"sources":[{"id","type","name","baseUrl","enabled","options":{…}}]}`.
+  A web search is a source of type `web` whose `baseUrl` holds `{q}` (where the URL-encoded query
+  goes); it lists nothing and opens in the default browser. Older files kept them apart
+  (`"web_searches":[{"name","url"}]`): read as enabled `web` sources, written with the others.
 - `library.json` — `{"format_version":1,"items":[{"source","slug","title","cover","kind","added"}]}`
 - `progress.json` — per series (key `source:slug`): `read` = map chapter id → time read,
   `last` = `{chapter, page, pages, at}`, `mode` = reader mode, `finished` = time or null.

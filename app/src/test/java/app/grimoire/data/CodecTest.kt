@@ -2,6 +2,7 @@ package app.grimoire.data
 
 import app.grimoire.source.Kind
 import app.grimoire.source.SourceConfig
+import app.grimoire.source.searchUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -11,10 +12,26 @@ class CodecTest {
     fun sourcesRoundTrip() {
         val list = listOf(SourceConfig("poseidon-scans", "poseidon-scans", "Poseidon", "https://poseidon-scans.net", true, mapOf("show_premium" to "true")))
         assertEquals(list, Codec.sources(Codec.sources(list)))
-        val searches = listOf(WebSearch("Ma librairie", "https://example.org/s/{q}"))
-        assertEquals(searches, Codec.webSearches(Codec.sources(list, searches)))
-        assertEquals(emptyList<WebSearch>(), Codec.webSearches("""{"format_version":1,"sources":[]}"""))
-        assertEquals("https://example.org/s/Le%20Petit%20Prince", searches[0].urlFor(" Le Petit Prince "))
+        val web = SourceConfig("web", "web", "Ma librairie", "https://example.org/s/{q}", false)
+        assertEquals(list + web, Codec.sources(Codec.sources(list + web)))
+        assertEquals("https://example.org/s/Le%20Petit%20Prince", web.searchUrl(" Le Petit Prince "))
+    }
+
+    /** Web searches of older versions, kept apart, come back as enabled "web" sources. */
+    @Test
+    fun legacyWebSearches() {
+        val text = """{"format_version":1,"sources":[{"id":"web","type":"web","name":"A","baseUrl":"https://a.org/{q}","enabled":false}],
+            "web_searches":[{"name":"A","url":"https://a.org/{q}"},{"name":"B","url":"https://b.org/?s={q}"}]}"""
+        assertEquals(
+            listOf(
+                SourceConfig("web", "web", "A", "https://a.org/{q}", false),
+                SourceConfig("web-2", "web", "B", "https://b.org/?s={q}"),
+            ),
+            Codec.sources(text),
+        )
+        val data = AppData(sources = Codec.sources(text))
+        assertEquals(listOf("web-2"), data.webSearches.map { it.id })
+        assertEquals(emptyList<SourceConfig>(), data.readable)
     }
 
     @Test

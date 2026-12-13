@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -43,6 +44,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
 import app.grimoire.source.Catalog
+import app.grimoire.source.WebSearch
+import app.grimoire.source.isWeb
 import app.grimoire.suite.ConfirmDialog
 import app.grimoire.suite.SectionTitle
 import app.grimoire.suite.SettingsCard
@@ -64,8 +67,11 @@ fun SourcesScreen(vm: MainViewModel) {
             data.sources.forEach { s ->
                 ListItem(
                     headlineContent = { Text(s.name, fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text(s.baseUrl.removePrefix("https://") + if (s.enabled) "" else " · désactivée") },
-                    leadingContent = { Icon(Icons.Default.Extension, null, tint = MaterialTheme.colorScheme.primary) },
+                    supportingContent = {
+                        val kind = if (s.isWeb) "Recherche web · " else ""
+                        Text(kind + s.baseUrl.removePrefix("https://") + if (s.enabled) "" else " · désactivée", maxLines = 2)
+                    },
+                    leadingContent = { Icon(if (s.isWeb) Icons.Default.Public else Icons.Default.Extension, null, tint = MaterialTheme.colorScheme.primary) },
                     trailingContent = { Switch(s.enabled, { on -> vm.saveSource(s.copy(enabled = on)) }) },
                     modifier = Modifier.tappable { vm.clearTest(); vm.open(Screen.SourceEdit(s.id)) },
                 )
@@ -73,6 +79,8 @@ fun SourcesScreen(vm: MainViewModel) {
             Column(Modifier.padding(16.dp)) {
                 SettingsHint(
                     "Les sources sont intégrées à l'application ; une nouvelle sorte de source arrive avec une mise à jour. " +
+                        "Une recherche web est un site où chercher un livre (titre, auteur, ISBN) depuis Recherche ou la page d'un livre : " +
+                        "elle s'ouvre dans le navigateur du téléphone. " +
                         "Leur réglage est enregistré dans Documents/Grimoire et suit sur tes appareils.",
                 )
             }
@@ -88,7 +96,7 @@ fun SourcesScreen(vm: MainViewModel) {
                     Catalog.types.forEach { t ->
                         ListItem(
                             headlineContent = { Text(t.name, fontWeight = FontWeight.SemiBold) },
-                            supportingContent = { Text("${t.lang.uppercase()} · ${t.description}") },
+                            supportingContent = { Text(listOf(t.lang.uppercase(), t.description).filter { it.isNotBlank() }.joinToString(" · ")) },
                             modifier = Modifier.tappable {
                                 adding = false
                                 val id = vm.addSource(t.id)
@@ -110,26 +118,45 @@ fun SourceEditScreen(vm: MainViewModel, id: String) {
     val data by vm.data.collectAsState()
     val config = data.sources.firstOrNull { it.id == id } ?: return
     val type = Catalog.type(config.type)
+    val web = config.isWeb
     var name by remember(id) { mutableStateOf(config.name) }
     var url by remember(id) { mutableStateOf(config.baseUrl) }
     var confirmRemove by remember { mutableStateOf(false) }
-    val dirty = name != config.name || url.trim().trimEnd('/') != config.baseUrl
+    // A web search's address ends with its {q} or its parameters: kept as typed.
+    val cleanUrl = if (web) url.trim() else url.trim().trimEnd('/')
+    val dirty = name != config.name || cleanUrl != config.baseUrl
+    val valid = if (web) WebSearch.valid(cleanUrl) else cleanUrl.startsWith("http")
     Scaffold(topBar = { SuiteTopBar(config.name, onBack = { vm.back() }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SectionTitle(type?.name ?: config.type)
             SettingsCard {
                 OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(url, { url = it }, label = { Text("Adresse du site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                SettingsHint("Ces sites changent parfois d'adresse : mets la nouvelle ici. Par défaut : ${type?.defaultBaseUrl ?: "—"}")
+                OutlinedTextField(
+                    url, { url = it }, label = { Text(if (web) "Adresse de recherche" else "Adresse du site") },
+                    singleLine = true, isError = web && url.length > "https://".length && !valid, modifier = Modifier.fillMaxWidth(),
+                )
+                if (web) {
+                    SettingsHint("Écris {q} là où va la recherche (titre, auteur ou ISBN), par exemple https://exemple.com/s/{q}. Elle s'ouvre dans le navigateur du téléphone, avec tes comptes.")
+                } else {
+                    SettingsHint("Ces sites changent parfois d'adresse : mets la nouvelle ici. Par défaut : ${type?.defaultBaseUrl ?: "—"}")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Activée", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Switch(config.enabled, { on -> vm.saveSource(config.copy(enabled = on)) })
+                }
                 Row {
                     Button(
-                        onClick = { vm.saveSource(config.copy(name = name.trim().ifBlank { config.name }, baseUrl = url.trim().trimEnd('/'))) },
-                        enabled = dirty && url.startsWith("http"),
+                        onClick = { vm.saveSource(config.copy(name = name.trim().ifBlank { config.name }, baseUrl = cleanUrl)) },
+                        enabled = dirty && valid,
                     ) { Text("Enregistrer") }
                     Spacer(Modifier.padding(4.dp))
-                    OutlinedButton(onClick = { vm.testSource(id) }, enabled = !dirty) { Text("Tester") }
+                    if (web) {
+                        OutlinedButton(onClick = { vm.searchWeb(config, "Le Petit Prince") }, enabled = !dirty && valid) { Text("Essayer") }
+                    } else {
+                        OutlinedButton(onClick = { vm.testSource(id) }, enabled = !dirty) { Text("Tester") }
+                    }
                 }
-                vm.testResult?.let { SettingsHint(it) }
+                if (!web) vm.testResult?.let { SettingsHint(it) }
             }
             if (type != null && type.options.isNotEmpty()) {
                 SectionTitle("Options")
@@ -155,7 +182,7 @@ fun SourceEditScreen(vm: MainViewModel, id: String) {
             }
             SectionTitle("Supprimer")
             SettingsCard {
-                SettingsHint("Ta bibliothèque et tes lectures sont gardées ; elles reviennent si tu rajoutes la source.")
+                SettingsHint(if (web) "Le site n'est plus proposé dans Recherche ni sur la page des livres." else "Ta bibliothèque et tes lectures sont gardées ; elles reviennent si tu rajoutes la source.")
                 OutlinedButton(onClick = { confirmRemove = true }) { Text("Supprimer la source") }
             }
             Spacer(Modifier.height(32.dp))

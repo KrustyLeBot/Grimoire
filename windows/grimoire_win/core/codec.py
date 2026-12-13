@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .model import Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig, WebSearch
+from .model import WEB_TYPE, Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig
 
 FORMAT_VERSION = 1
 
@@ -26,24 +26,39 @@ def _dump(data: dict) -> str:
     return json.dumps({"format_version": FORMAT_VERSION, **data}, ensure_ascii=False, indent=2)
 
 
-def encode_sources(sources: tuple[SourceConfig, ...], searches: tuple[WebSearch, ...] = ()) -> str:
+def encode_sources(sources: tuple[SourceConfig, ...]) -> str:
+    """Web searches included, as sources of type "web"."""
     return _dump({
         "sources": [{"id": s.id, "type": s.type, "name": s.name, "baseUrl": s.base_url, "enabled": s.enabled,
                      "options": dict(s.options)} for s in sources],
-        "web_searches": [{"name": w.name, "url": w.url} for w in searches],
     })
 
 
+def new_id(type_id: str, taken: set[str]) -> str:
+    """"type", then "type-2", "type-3"…: the first id not taken."""
+    n = 1
+    while (type_id if n == 1 else f"{type_id}-{n}") in taken:
+        n += 1
+    return type_id if n == 1 else f"{type_id}-{n}"
+
+
 def decode_sources(text: str) -> tuple[SourceConfig, ...]:
-    return tuple(
+    """Older versions kept the web searches apart (`web_searches`: name and url): they come back as
+    enabled sources of type "web", and are written with the others from then on."""
+    root = _root(text)
+    sources = [
         SourceConfig(o["id"], o["type"], o.get("name", ""), o["baseUrl"], bool(o.get("enabled", True)),
                      tuple((k, str(v)) for k, v in (o.get("options") or {}).items()))
-        for o in _root(text).get("sources") or []
-    )
-
-
-def decode_web_searches(text: str) -> tuple[WebSearch, ...]:
-    return tuple(WebSearch(o.get("name", ""), o["url"]) for o in _root(text).get("web_searches") or [])
+        for o in root.get("sources") or []
+    ]
+    taken = {s.id for s in sources}
+    for o in root.get("web_searches") or []:
+        if any(s.is_web and s.base_url == o["url"] for s in sources):
+            continue
+        sid = new_id(WEB_TYPE, taken)
+        taken.add(sid)
+        sources.append(SourceConfig(sid, WEB_TYPE, o.get("name") or "Recherche web", o["url"]))
+    return tuple(sources)
 
 
 def encode_library(items: tuple[LibraryItem, ...]) -> str:

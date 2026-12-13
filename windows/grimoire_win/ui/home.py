@@ -161,7 +161,7 @@ class _ListingTab(QWidget):
         self._sources_changed()
 
     def enabled(self) -> list:
-        return [s for s in self.app.data.sources if s.enabled]
+        return list(self.app.data.readable)
 
     def _sources_changed(self) -> None:
         ids = tuple(s.id for s in self.enabled())
@@ -259,7 +259,7 @@ class SearchTab(_ListingTab):
         self._web()
 
     def _web(self) -> None:
-        """Configured websites: the same search, opened inside Grimoire (books found there land in the library)."""
+        """Enabled web searches: the same search, opened in the default browser."""
         w.clear_layout(self.web_row)
         searches = self.app.data.web_searches
         if not searches or not self.field.text().strip():
@@ -267,7 +267,7 @@ class SearchTab(_ListingTab):
         self.web_row.addWidget(w.label("Sur le web :", "hint", wrap=False))
         for s in searches:
             b = w.chip(s.name, checkable=False)
-            b.clicked.connect(lambda _=False, x=s: self.window.show_web(x.url_for(self.field.text()), x.name))
+            b.clicked.connect(lambda _=False, x=s: self.window.open_in_browser(x.search_url(self.field.text())))
             self.web_row.addWidget(b)
         self.web_row.addStretch()
 

@@ -3,7 +3,7 @@ import json
 import pytest
 
 from grimoire_win.core import codec, ops
-from grimoire_win.core.model import ChapterInfo, Kind, LibraryItem, SourceConfig, WebSearch
+from grimoire_win.core.model import AppData, ChapterInfo, Kind, LibraryItem, SourceConfig
 from grimoire_win.core.store import Store
 
 POSEIDON = SourceConfig("poseidon-scans", "poseidon-scans", "Poseidon Scans", "https://poseidon-scans.net")
@@ -34,7 +34,9 @@ def test_reads_the_android_files(tmp_path):
     p = s.data.progress_of("poseidon-scans:solo")
     assert p.read_ids == {"1": 10} and p.page_of == {"2": 4} and p.last.chapter_name == "Chapitre 2"
     assert s.data.sources[0].option("show_premium") == "true"
-    assert s.data.web_searches == (WebSearch("Site", "https://s/{q}"),)
+    # Web searches of older versions come back as enabled sources of type "web".
+    assert s.data.web_searches == (SourceConfig("web", "web", "Site", "https://s/{q}"),)
+    assert [x.id for x in s.data.readable] == ["poseidon-scans"]
 
 
 def test_round_trips_and_writes_only_what_changed(tmp_path):
@@ -80,4 +82,17 @@ def test_read_marks():
 
 
 def test_web_search_url():
-    assert WebSearch("x", "https://s/{q}?a=1").url_for(" Le Petit Prince ") == "https://s/Le%20Petit%20Prince?a=1"
+    web = SourceConfig("web", "web", "x", "https://s/{q}?a=1")
+    assert web.search_url(" Le Petit Prince ") == "https://s/Le%20Petit%20Prince?a=1"
+
+
+def test_web_searches_are_sources():
+    text = json.dumps({"format_version": 1, "sources": [
+        {"id": "web", "type": "web", "name": "A", "baseUrl": "https://a.org/{q}", "enabled": False}],
+        "web_searches": [{"name": "A", "url": "https://a.org/{q}"}, {"name": "B", "url": "https://b.org/?s={q}"}]})
+    sources = codec.decode_sources(text)
+    assert sources == (SourceConfig("web", "web", "A", "https://a.org/{q}", False), SourceConfig("web-2", "web", "B", "https://b.org/?s={q}"))
+    assert "web_searches" not in json.loads(codec.encode_sources(sources))
+    assert codec.decode_sources(codec.encode_sources(sources)) == sources
+    d = AppData(sources=sources)
+    assert [x.id for x in d.web_searches] == ["web-2"] and d.readable == ()

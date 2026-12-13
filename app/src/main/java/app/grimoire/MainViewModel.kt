@@ -8,13 +8,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import app.grimoire.source.searchUrl
 import app.grimoire.book.BookInfo
 import app.grimoire.book.Books
 import app.grimoire.book.Epub
 import app.grimoire.book.Imported
 import app.grimoire.book.Isbn
 import app.grimoire.data.LibraryItem
-import app.grimoire.data.WebSearch
+import app.grimoire.data.Codec
 import app.grimoire.data.Ops
 import app.grimoire.data.SeriesProgress
 import app.grimoire.data.seriesKey
@@ -46,7 +49,6 @@ sealed interface Screen {
     data object History : Screen
     data class Book(val id: String) : Screen
     data class BookReader(val id: String) : Screen
-    data class Web(val url: String, val title: String) : Screen
 }
 
 /** The "Lecture" section's tabs. */
@@ -395,11 +397,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- web searches ----
 
-    fun saveWebSearch(index: Int?, search: WebSearch) = store.update(op = Ops.saveWebSearch(index, search))
+    /** A web search (or a book's download page) opens in the phone's browser, with its accounts. */
+    fun openInBrowser(url: String) {
+        try {
+            app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: ActivityNotFoundException) {
+            show("Aucun navigateur pour ouvrir $url")
+        }
+    }
 
-    fun removeWebSearch(index: Int) = store.update(op = Ops.removeWebSearch(index))
-
-    fun openWeb(search: WebSearch, query: String) = open(Screen.Web(search.urlFor(query), search.name))
+    fun searchWeb(source: SourceConfig, query: String) = openInBrowser(source.searchUrl(query))
 
     fun removeBook(id: String) {
         removeFromLibrary(seriesKey(Books.SOURCE, id))
@@ -443,8 +450,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addSource(typeId: String): String {
         val type = Catalog.type(typeId) ?: return ""
-        val taken = data.value.sources.map { it.id }.toSet()
-        val id = generateSequence(1) { it + 1 }.map { if (it == 1) type.id else "${type.id}-$it" }.first { it !in taken }
+        val id = Codec.newId(type.id, data.value.sources.map { it.id }.toSet())
         store.update(op = Ops.saveSource(SourceConfig(id, type.id, type.name, type.defaultBaseUrl, options = type.options.associate { it.key to it.default.toString() })))
         return id
     }
