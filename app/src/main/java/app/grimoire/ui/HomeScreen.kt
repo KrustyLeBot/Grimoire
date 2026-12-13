@@ -272,8 +272,14 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
 @Composable
 private fun ResumeCard(vm: MainViewModel, item: LibraryItem, last: app.grimoire.data.LastRead) {
     val isBook = item.source == Books.SOURCE
+    // The last chapter read to its end: « Reprendre » goes on with the next one, not back to it.
+    val next = if (isBook) null else {
+        val chapters = vm.cachedChapters(item.source, item.slug)
+        val read = vm.progress(item.key).read
+        if (last.chapter in read) chapters.filterNot { it.locked || it.id in read }.minByOrNull { it.number } else null
+    }
     val resume = {
-        if (isBook) vm.open(Screen.BookReader(item.slug)) else vm.open(Screen.Reader(item.source, item.slug, last.chapter))
+        if (isBook) vm.open(Screen.BookReader(item.slug)) else vm.open(Screen.Reader(item.source, item.slug, next?.id ?: last.chapter))
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
@@ -284,14 +290,14 @@ private fun ResumeCard(vm: MainViewModel, item: LibraryItem, last: app.grimoire.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("REPRENDRE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (isBook) item.title else "${item.title} · ${last.chapterName}",
+                    if (isBook) item.title else "${item.title} · ${next?.name ?: last.chapterName}",
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val fraction = if (isBook) Books.percent(last) / 100f else if (last.pages > 0) (last.page + 1f) / last.pages else 0f
+                val fraction = if (isBook) Books.percent(last) / 100f else if (next != null) 0f else if (last.pages > 0) (last.page + 1f) / last.pages else 0f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LinearProgressIndicator(progress = { fraction }, drawStopIndicator = {}, gapSize = 0.dp, modifier = Modifier.weight(1f).height(3.dp))
                     Text(
-                        if (isBook) "${Books.percent(last)} %" else if (last.pages > 0) "page ${last.page + 1} / ${last.pages}" else "",
+                        if (isBook) "${Books.percent(last)} %" else if (next != null) "chapitre suivant" else if (last.pages > 0) "page ${last.page + 1} / ${last.pages}" else "",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
