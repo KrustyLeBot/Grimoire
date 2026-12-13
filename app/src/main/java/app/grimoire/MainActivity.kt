@@ -24,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -79,10 +80,15 @@ class MainActivity : ComponentActivity() {
                         saved.SaveableStateProvider(keys.first()) { HomeFrame(vm, reserveSide = side != null) { HomeScreen(vm) } }
                     }
                     if (vm.stack.size > 1) {
-                        saved.SaveableStateProvider(keys.last()) {
-                            // Wide window: the series in the room the home screen keeps on its right.
-                            val place = if (side != null) Modifier.align(Alignment.TopEnd).width(SidePaneWidth).fillMaxHeight() else Modifier.fillMaxSize()
-                            Box(place) { Current() }
+                        // A new screen on top (another series picked beside the list, say) is a new
+                        // composition, never the previous one's reused: what it shows is its own.
+                        val top = vm.screen
+                        key(keys.last()) {
+                            saved.SaveableStateProvider(keys.last()) {
+                                // Wide window: the series in the room the home screen keeps on its right.
+                                val place = if (side != null) Modifier.align(Alignment.TopEnd).width(SidePaneWidth).fillMaxHeight() else Modifier.fillMaxSize()
+                                Box(place) { Current(top) }
+                            }
                         }
                     }
                 }
@@ -92,8 +98,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Current() {
-        when (val s = vm.screen) {
+    private fun Current(screen: Screen) {
+        when (val s = screen) {
             Screen.Home -> Unit  // drawn by setContent, under the screens above it
             is Screen.Series -> SeriesScreen(vm, s)
             is Screen.Reader -> Reader(s)
