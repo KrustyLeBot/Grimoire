@@ -81,4 +81,24 @@ class PoseidonParserTest {
         assertEquals(listOf("Action", "Manga"), d.genres)
         assertEquals(Kind.MANGA, d.kind)
     }
+
+    @Test
+    fun genres() {
+        val html = """<ul><li><a class="group" href="/genres/action"><div><h3 class="x">Action</h3><span>654 séries</span></div></a></li>
+            <li><a href="/genres/arts-martiaux"><h3>Arts Martiaux</h3></a></li><li><a href="/genres">Genres</a></li></ul>"""
+        assertEquals(listOf(Genre("action", "Action"), Genre("arts-martiaux", "Arts Martiaux")), PoseidonParser.genres(html))
+    }
+
+    @Test
+    fun genrePage() {
+        val html = """<ul aria-label="Séries Action"><li><a title="Lire" href="/serie/catastrophic-necromancer"><img src="x"/>
+            <h2>Catastrophic Necromancer</h2></a></li><li><a href="/serie/pick-me-up-2334"><h2>Pick Me Up</h2></a></li></ul>
+            <nav><a href="/genres/action?page=2">2</a><a href="/genres/action?page=28">28</a></nav>"""
+        val page = PoseidonParser.genre(html, "action", 1) { "https://p/api/covers/$it.webp" }
+        assertEquals(listOf("catastrophic-necromancer", "pick-me-up-2334"), page.items.map { it.slug })
+        assertEquals("Pick Me Up", page.items[1].title)
+        assertEquals("https://p/api/covers/pick-me-up-2334.webp", page.items[1].cover)
+        assertTrue(page.hasNext)
+        assertFalse(PoseidonParser.genre(html, "action", 28) { it }.hasNext)
+    }
 }

@@ -66,6 +66,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
 import app.grimoire.data.seriesKey
@@ -94,6 +99,29 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     fun downloaded(c: ChapterInfo) = Downloads.key(s.source, s.slug, c.id) in done
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Items above the chapters: header (with the loading state), the read button, the count.
+    val before = 3
+    val started = read.isNotEmpty() || progress?.last != null
+    /** Brings the chapter to read in the middle of the screen. */
+    suspend fun toCurrent(d: app.grimoire.source.SeriesDetails) {
+        val next = vm.nextToRead(s.source, d) ?: return
+        val index = d.chapters.indexOfFirst { it.id == next.id }.takeIf { it >= 0 } ?: return
+        list.scrollToItem(before + index)
+        val info = list.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == before + index } ?: return
+        list.scrollBy(-((info.viewportEndOffset - info.viewportStartOffset) / 2f - item.size / 2f))
+    }
+    // A series being read opens on its current chapter rather than on the newest; once only, so
+    // coming back from the reader keeps the list where it was.
+    var centered by rememberSaveable(key) { mutableStateOf(false) }
+    LaunchedEffect(details != null) {
+        if (details != null && !centered && details.chapters.isNotEmpty()) {
+            centered = true
+            if (started) toCurrent(details)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -147,12 +175,14 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                Header(vm, s, details)
+                Column {
+                    Header(vm, s, details)
+                    view?.error?.let { e -> SuiteBanner(e, tone = Tone.Error, title = "Mise à jour impossible") }
+                    if (view?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                }
             }
-            view?.error?.let { e -> item { SuiteBanner(e, tone = Tone.Error, title = "Mise à jour impossible") } }
-            if (view?.loading == true) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
             if (details != null) {
                 val next = vm.nextToRead(s.source, details)
                 item {
@@ -165,12 +195,29 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
                         ) { Text(if (resume) "Continuer · ${next.name}" else if (read.isEmpty()) "Lire · ${next.name}" else "Lire la suite · ${next.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
-                item {
-                    Text(
-                        "${details.chapters.size} chapitres · ${details.chapters.count { it.id in read }} lus",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
-                    )
+                // Stays at the top while the chapters scroll: how many, the newest, and a jump to
+                // either the newest or the chapter in progress.
+                stickyHeader(key = "count") {
+                    val latest = details.chapters.maxByOrNull { it.number }
+                    Row(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(
+                                "${details.chapters.size} chapitres · ${details.chapters.count { it.id in read }} lus",
+                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (latest != null) {
+                                Text(
+                                    "Dernier : ${latest.name}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (started) TextButton(onClick = { scope.launch { toCurrent(details) } }) { Text("En cours") }
+                        TextButton(onClick = { scope.launch { list.scrollToItem(before - 1) } }) { Text("Dernier") }
+                    }
                 }
                 items(details.chapters, key = { it.id }) { c ->
                     val isRead = c.id in read

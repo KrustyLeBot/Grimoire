@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox,
                                QVBoxLayout, QWidget)
@@ -61,8 +61,17 @@ class SeriesScreen(QWidget):
         header.addLayout(info, 1)
         root.addLayout(header)
 
+        # Always in sight above the list: how many chapters, and the newest one, with a jump to
+        # either end of the reading (the list opens on the chapter in progress).
+        count_row = QHBoxLayout()
         self.count = w.label("", "section")
-        root.addWidget(self.count)
+        count_row.addWidget(self.count, 1)
+        self.to_current = w.button("Chapitre en cours", "outlined", lambda: self._scroll_to_current(center=True))
+        self.to_latest = w.button("Dernier chapitre", "outlined", lambda: self.list.scrollToTop())
+        count_row.addWidget(self.to_current)
+        count_row.addWidget(self.to_latest)
+        root.addLayout(count_row)
+        self._centered = False
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list.itemDoubleClicked.connect(self._open_item)
@@ -142,7 +151,11 @@ class SeriesScreen(QWidget):
         if nxt:
             resume = p.last is not None and p.last.chapter == nxt.id
             self.read_button.setText(f"{'Continuer' if resume else 'Lire' if not read else 'Lire la suite'} · {nxt.name}")
-        self.count.setText(f"{len(d.chapters)} chapitres · {sum(1 for c in d.chapters if c.id in read)} lus")
+        latest = max(d.chapters, key=lambda c: c.number, default=None)
+        self.count.setText(f"{len(d.chapters)} chapitres · {sum(1 for c in d.chapters if c.id in read)} lus"
+                           + (f" · dernier : {latest.name}" if latest else ""))
+        started = bool(read) or p.last is not None
+        self.to_current.setVisible(started and nxt is not None)
         selected = {i.data(Qt.ItemDataRole.UserRole).id for i in self.list.selectedItems()}
         scroll = self.list.verticalScrollBar().value()
         self.list.blockSignals(True)
@@ -175,7 +188,25 @@ class SeriesScreen(QWidget):
                 item.setSelected(True)
         self.list.blockSignals(False)
         self.list.verticalScrollBar().setValue(scroll)
+        if not self._centered and d.chapters:
+            # A series being read opens on its current chapter rather than on the newest.
+            self._centered = True
+            if started:  # once the list has its size (the screen is being opened)
+                QTimer.singleShot(0, lambda: self._scroll_to_current(center=True))
         self._selection()
+
+    def _scroll_to_current(self, center: bool) -> None:
+        try:
+            d = self.details
+            nxt = self.ctrl.next_to_read(self.source, d) if d else None
+            for i in range(self.list.count()):
+                item = self.list.item(i)
+                if nxt is not None and item.data(Qt.ItemDataRole.UserRole).id == nxt.id:
+                    self.list.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter if center
+                                           else QAbstractItemView.ScrollHint.EnsureVisible)
+                    return
+        except RuntimeError:
+            pass  # the screen was closed meanwhile
 
     # ---- actions ----
 

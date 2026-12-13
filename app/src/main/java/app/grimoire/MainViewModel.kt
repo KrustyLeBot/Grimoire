@@ -24,6 +24,7 @@ import app.grimoire.data.seriesKey
 import app.grimoire.source.Catalog
 import app.grimoire.source.Kind
 import app.grimoire.source.ChapterInfo
+import app.grimoire.source.Genre
 import app.grimoire.source.SeriesDetails
 import app.grimoire.source.SourceConfig
 import app.grimoire.source.SourceException
@@ -424,15 +425,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Null: every enabled source. */
     var discoverSource by mutableStateOf<String?>(null)
         private set
+    /** A genre picked in Découvrir: the list is then that genre's, from the sources that have it. */
+    var genre by mutableStateOf<Genre?>(null)
+        private set
+    /** Source id → its genres, read once from the site. */
+    var genres by mutableStateOf<Map<String, List<Genre>>>(emptyMap())
+        private set
+    var loadingGenres by mutableStateOf(false)
+        private set
+
     val discover = Lister(viewModelScope, app.sources::get, ::describe) { src, page ->
-        if (feed == Feed.LATEST) src.latest(page) else src.popular(page)
+        val g = genre
+        when {
+            g != null -> src.genre(g.id, page)
+            feed == Feed.LATEST -> src.latest(page)
+            else -> src.popular(page)
+        }
     }
 
-    fun discover(feed: Feed = this.feed, source: String? = discoverSource) {
+    fun discover(feed: Feed = this.feed, source: String? = discoverSource, genre: Genre? = this.genre) {
         this.feed = feed
         discoverSource = source
-        discover.reset(sourcesFor(source))
+        this.genre = genre
+        val ids = sourcesFor(source)
+        discover.reset(if (genre == null) ids else ids.filter { id -> genres[id].orEmpty().any { it.id == genre.id } })
     }
+
+    /** The genres of the enabled sources not asked yet; a site that fails only hides its genres. */
+    fun loadGenres() {
+        if (loadingGenres) return
+        val missing = app.sources.enabled().filter { it.config.id !in genres }
+        if (missing.isEmpty()) return
+        loadingGenres = true
+        viewModelScope.launch {
+            missing.forEach { s ->
+                try {
+                    genres = genres + (s.config.id to s.genres())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            loadingGenres = false
+        }
+    }
+
+    /** Genres offered for the sources in scope (one picked, or all), by name. */
+    fun genresInScope(): List<Genre> =
+        sourcesFor(discoverSource).flatMap { genres[it].orEmpty() }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
 
     var query by mutableStateOf("")
         private set

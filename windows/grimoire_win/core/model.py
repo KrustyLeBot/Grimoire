@@ -144,6 +144,13 @@ class SeriesPage:
 
 
 @dataclass(frozen=True)
+class Genre:
+    """A category a source lists its series by (Action, Romance, Manhwa…), browsed in Découvrir."""
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
 class ChapterInfo:
     """id is the source's own chapter id (Poseidon: the number as text); locked = premium, not readable."""
     id: str
