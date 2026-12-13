@@ -57,6 +57,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,8 +229,9 @@ private fun DiscoverTab(vm: MainViewModel, online: Boolean) {
         if (online && enabled.isNotEmpty() && (l.items.isEmpty() || vm.discover.sources.isEmpty()) && !l.loading) vm.discover()
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Feed.entries.forEach { f -> FilterChip(vm.feed == f, { vm.discover(feed = f) }, { Text(f.label) }, enabled = online) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Feed.entries.forEach { f -> FilterChip(vm.feed == f && vm.genre == null, { vm.discover(feed = f, genre = null) }, { Text(f.label) }, enabled = online) }
+            GenreChip(vm, online)
         }
         SourceChips(vm, vm.discoverSource, online) { vm.discover(source = it) }
         when {
@@ -275,6 +280,33 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
             !online -> Empty("Hors ligne : la recherche a besoin d'internet.")
             vm.query.isBlank() -> Empty("Tape un titre puis lance la recherche.")
             else -> ListingGrid(vm, vm.search, showSource = vm.searchSource == null && enabled.size > 1, emptyText = "Aucun résultat pour « ${vm.query} ».")
+        }
+    }
+}
+
+/** The series of one genre (Action, Romance, Manhwa…), for sources whose site lists them so. */
+@Composable
+private fun GenreChip(vm: MainViewModel, online: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            vm.genre != null, { vm.loadGenres(); open = true }, { Text(vm.genre?.name ?: "Genres", maxLines = 1) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) }, enabled = online,
+        )
+        DropdownMenu(open, { open = false }) {
+            val all = vm.genresInScope()
+            if (all.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(if (vm.loadingGenres) "Chargement des genres…" else "Aucun genre pour ces sources") },
+                    onClick = {}, enabled = false,
+                )
+            }
+            all.forEach { g ->
+                DropdownMenuItem(
+                    text = { Text(g.name, fontWeight = if (vm.genre?.id == g.id) FontWeight.SemiBold else null) },
+                    onClick = { open = false; vm.discover(genre = g) },
+                )
+            }
         }
     }
 }

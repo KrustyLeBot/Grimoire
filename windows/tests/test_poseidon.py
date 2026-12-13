@@ -56,3 +56,24 @@ def test_details():
     html = f"<html><body><script>self.__next_f.push({json.dumps([1, flight])})</script></body></html>"
     d = poseidon.parse_details(html)
     assert (d.title, d.status, d.description, d.genres, d.kind) == ("Solo", "En cours", "Un chasseur.", ("Action", "Manga"), Kind.MANGA)
+
+
+GENRES = """<ul><li><a class="group" href="/genres/action"><div><h3 class="x">Action</h3><span>654 séries</span></div></a></li>
+<li><a href="/genres/arts-martiaux"><div><h3>Arts Martiaux</h3></div></a></li><li><a href="/genres">Genres</a></li></ul>"""
+
+GENRE_PAGE = """<ul aria-label="Séries Action" class="grid"><li><a title="Lire A" href="/serie/catastrophic-necromancer">
+<img src="https://p/api/covers/catastrophic-necromancer.webp"/><h2 class="t">Catastrophic Necromancer</h2></a></li>
+<li><a href="/serie/pick-me-up-2334"><h2>Pick Me Up</h2></a></li></ul>
+<nav><a href="/genres/action?page=2">2</a><a href="/genres/action?page=28">28</a></nav>"""
+
+
+def test_genres():
+    assert [(g.id, g.name) for g in poseidon.parse_genres(GENRES)] == [("action", "Action"), ("arts-martiaux", "Arts Martiaux")]
+
+
+def test_genre_page():
+    page = poseidon.parse_genre(GENRE_PAGE, "action", 1, lambda s: f"https://p/api/covers/{s}.webp")
+    assert [(s.slug, s.title) for s in page.items] == [("catastrophic-necromancer", "Catastrophic Necromancer"), ("pick-me-up-2334", "Pick Me Up")]
+    assert page.items[0].cover == "https://p/api/covers/catastrophic-necromancer.webp"
+    assert page.has_next
+    assert not poseidon.parse_genre(GENRE_PAGE, "action", 28, str).has_next

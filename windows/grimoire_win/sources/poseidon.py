@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote
 
 from bs4 import BeautifulSoup
 
-from ..core.model import ChapterInfo, Kind, SeriesDetails, SeriesPage, SeriesSummary, SourceConfig
+from ..core.model import ChapterInfo, Genre, Kind, SeriesDetails, SeriesPage, SeriesSummary, SourceConfig
 from . import nextjs
 from .http import Http, SourceError
 from .source import Images, OptionSpec, SourceType
@@ -60,6 +60,16 @@ class PoseidonScans:
             params.append(f"page={page}")
         url = f"{self.base}/series" + ("?" + "&".join(params) if params else "")
         return parse_search(self.http.get(url), self.base)
+
+    def genres(self) -> tuple[Genre, ...]:
+        found = parse_genres(self.http.get(f"{self.base}/genres"))
+        if not found:
+            raise SourceError("Genres illisibles : le site a peut-être changé")
+        return found
+
+    def genre(self, genre_id: str, page: int) -> SeriesPage:
+        url = f"{self.base}/genres/{quote(genre_id)}" + (f"?page={page}" if page > 1 else "")
+        return parse_genre(self.http.get(url), genre_id, page, self.cover)
 
     def details(self, slug: str) -> SeriesDetails:
         info = parse_details(self.http.get(self.series_url(slug)))
@@ -114,6 +124,33 @@ def parse_popular(rsc: str) -> list[SeriesSummary] | None:
     if found is None:
         return None
     return [SeriesSummary(nextjs.s(o, "slug"), nextjs.s(o, "title") or "") for o in found if nextjs.s(o, "slug")]
+
+
+def parse_genres(html: str) -> tuple[Genre, ...]:
+    """/genres: one link per genre, `/genres/<id>`, its name in an h3."""
+    soup = BeautifulSoup(html, "html.parser")
+    out: dict[str, Genre] = {}
+    for a in soup.select('a[href^="/genres/"]'):
+        gid = a.get("href", "").removeprefix("/genres/").split("?")[0].strip("/")
+        h3 = a.find("h3")
+        name = h3.get_text(strip=True) if h3 else ""
+        if gid and name and gid not in out:
+            out[gid] = Genre(gid, name[:1].upper() + name[1:])
+    return tuple(out.values())
+
+
+def parse_genre(html: str, genre_id: str, page: int, cover) -> SeriesPage:
+    """/genres/<id>?page=N: the genre's series (a link to the series around an h2), 24 a page;
+    another page when a link to page N+1 exists."""
+    soup = BeautifulSoup(html, "html.parser")
+    items: dict[str, SeriesSummary] = {}
+    for a in soup.select('ul a[href^="/serie/"]'):
+        slug = a.get("href", "").removeprefix("/serie/").split("/")[0].split("?")[0]
+        h2 = a.find("h2")
+        if slug and h2 is not None and slug not in items:
+            items[slug] = SeriesSummary(slug, h2.get_text(strip=True), cover(slug))
+    has_next = soup.select_one(f'a[href*="/genres/{genre_id}?page={page + 1}"]') is not None
+    return SeriesPage(tuple(items.values()), has_next)
 
 
 def _cover_url(path: str, base: str) -> str:

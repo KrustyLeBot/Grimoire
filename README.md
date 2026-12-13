@@ -11,7 +11,11 @@ same self-update, same Proton Drive sync through Synchrotron.
 
 - **Bibliothèque**: series being read, with unread counts and the next chapter to read. Offline,
   only what is downloaded can be opened; the rest is greyed out.
-- **Découvrir**: latest or popular series across every enabled source (or one), interleaved.
+- **Découvrir**: latest or popular series across every enabled source (or one), interleaved, or
+  the series of one genre (Action, Romance, Manhwa…) for sources that list them so (Poseidon Scans).
+- Coming back from a series finds the list (library, Découvrir, Recherche) where it was. A series
+  being read opens its chapter list on the chapter in progress; the count, the newest chapter and
+  jumps to either stay visible above the list.
 - **Recherche**: search everywhere, or in one source. Enabled *web searches* (a source type: a
   site address with `{q}`) add a chip per site that opens the same search in the default browser.
 - **Historique** (in Paramètres): last chapters read, by day.

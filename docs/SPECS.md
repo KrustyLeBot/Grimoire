@@ -104,6 +104,9 @@ date by its users.
   `{id, title, slug}`.
 - **Search**: `GET /series?search=<q>&page=N` (HTML): `div.grid a.block.group` → link, `h2` title,
   `img[srcset]` cover; next page when `nav[aria-label=Pagination] a:contains(Suivant)` exists.
+- **Genres**: `GET /genres` (HTML): `a[href^=/genres/<id>]` with the name in `h3`. A genre's series:
+  `GET /genres/<id>?page=N` (HTML, 24 a page): `ul a[href^=/serie/]` with the title in `h2`; next
+  page when a link to `?page=N+1` exists.
 - **Cover**: `/api/covers/<slug>.webp`.
 - **Details**: `GET /serie/<slug>` (HTML); the flight data inside `self.__next_f.push(...)` scripts
   holds `{title, slug, description, status, author, artist, categories[{name}]}`.

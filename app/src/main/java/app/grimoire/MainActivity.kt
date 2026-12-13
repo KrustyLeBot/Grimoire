@@ -23,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
@@ -52,22 +53,37 @@ class MainActivity : ComponentActivity() {
         setContent {
             GrimoireTheme {
                 BackHandler(enabled = vm.stack.size > 1) { vm.back() }
-                when (val s = vm.screen) {
-                    Screen.Home -> HomeScreen(vm)
-                    is Screen.Series -> SeriesScreen(vm, s)
-                    is Screen.Reader -> Reader(s)
-                    Screen.Sources -> SourcesScreen(vm)
-                    is Screen.SourceEdit -> SourceEditScreen(vm, s.id)
-                    is Screen.Login -> LoginScreen(vm, s.source)
-                    Screen.Settings -> SettingsScreen(vm)
-                    Screen.History -> HistoryScreen(vm)
-                    is Screen.Book -> BookScreen(vm, s.id)
-                    is Screen.BookReader -> {
-                        val model = remember(s.id) { BookReaderModel(vm.app, s.id, vm.app.scope) }
-                        BookReaderScreen(model, onBack = { vm.back() })
-                    }
+                // Each screen of the stack keeps its saved state (scroll of a list, filters, the text
+                // typed): coming back from a series finds the search or the library where it was.
+                val saved = rememberSaveableStateHolder()
+                val keys = vm.stack.mapIndexed { i, screen -> "$i:$screen" }
+                val kept = remember { mutableSetOf<String>() }
+                LaunchedEffect(keys) {
+                    (kept - keys.toSet()).forEach(saved::removeState)
+                    kept.retainAll(keys.toSet())
+                    kept += keys
                 }
+                saved.SaveableStateProvider(keys.last()) { Current() }
                 if (vm.pendingImport != null) MoveBookDialog(vm)
+            }
+        }
+    }
+
+    @Composable
+    private fun Current() {
+        when (val s = vm.screen) {
+            Screen.Home -> HomeScreen(vm)
+            is Screen.Series -> SeriesScreen(vm, s)
+            is Screen.Reader -> Reader(s)
+            Screen.Sources -> SourcesScreen(vm)
+            is Screen.SourceEdit -> SourceEditScreen(vm, s.id)
+            is Screen.Login -> LoginScreen(vm, s.source)
+            Screen.Settings -> SettingsScreen(vm)
+            Screen.History -> HistoryScreen(vm)
+            is Screen.Book -> BookScreen(vm, s.id)
+            is Screen.BookReader -> {
+                val model = remember(s.id) { BookReaderModel(vm.app, s.id, vm.app.scope) }
+                BookReaderScreen(model, onBack = { vm.back() })
             }
         }
     }

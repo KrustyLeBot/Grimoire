@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLineEdit, QStackedWidget, QTabBar, QVBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLineEdit, QMenu, QStackedWidget, QTabBar, QVBoxLayout,
                                QWidget)
 
 from ..books import store as books
+from ..services.async_util import run_async
 from ..services.lister import Lister
+from ..sources.source import has_genres
 from . import widgets as w
 
 FEEDS = (("latest", "Récents"), ("popular", "Populaires"))
@@ -80,9 +82,9 @@ class LibraryTab(QWidget):
         self.grid = w.CoverGrid(self.app)
         self.grid.opened.connect(self._open)
         layout.addWidget(self.grid, 1)
-        self.app.data_changed.connect(self.reload)
-        self.app.books_changed.connect(self.reload)
-        self.app.downloads.changed.connect(self.reload)
+        self.app.data_changed.connect(lambda *_: self.reload())
+        self.app.books_changed.connect(lambda *_: self.reload())
+        self.app.downloads.changed.connect(lambda *_: self.reload())
         self.ctrl.series_changed.connect(lambda _k: self.reload())
         self.ctrl.refreshing_changed.connect(lambda on: self.refresh.setEnabled(not on))
         self.reload()
@@ -92,9 +94,10 @@ class LibraryTab(QWidget):
 
     def _filter(self, f: str) -> None:
         self.filter = f
-        self.reload()
+        self.reload(keep_scroll=False)
 
-    def reload(self) -> None:
+    def reload(self, keep_scroll: bool = True) -> None:
+        """Coming back to the library, or a change of progress, keeps the list where it was."""
         data = self.app.data
         present = self.app.books.present()
         rows = []
@@ -117,7 +120,7 @@ class LibraryTab(QWidget):
                 subtitle = p.last.chapter_name if p.last else ("Tout lu" if unread == 0 and p.read else "Pas commencé")
                 cells.append(w.Cell(item.key, item.title, item.cover, item.source, subtitle,
                                     str(unread) if unread > 0 else None, payload=item))
-        self.grid.set_cells(cells)
+        self.grid.set_cells(cells, keep_scroll=keep_scroll)
         self.empty.setVisible(not cells)
         self.empty.setText("Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\n"
                            "Pour un livre, ouvre un fichier EPUB avec Grimoire ou touche +." if not data.library
@@ -219,7 +222,9 @@ class _ListingTab(QWidget):
 class DiscoverTab(_ListingTab):
     def __init__(self, window):
         self.feed = "latest"
-        super().__init__(window, lambda src, page: src.latest(page) if self.feed == "latest" else src.popular(page))
+        self.genre = None  # a Genre picked in the "Genres" menu: the feed is then that genre
+        self.genres: dict[str, tuple] = {}  # source id → its genres, read once from the site
+        super().__init__(window, self._fetch)
         row = QHBoxLayout()
         group = QButtonGroup(self)
         for fid, text in FEEDS:
@@ -228,12 +233,82 @@ class DiscoverTab(_ListingTab):
             c.clicked.connect(lambda _=False, f=fid: self._feed(f))
             group.addButton(c)
             row.addWidget(c)
+        self.genre_chip = w.chip("Genres ▾")
+        self.genre_chip.setToolTip("Les séries d'un genre (Action, Romance, Manhwa…)")
+        self.genre_chip.clicked.connect(self._pick_genre)
+        group.addButton(self.genre_chip)
+        row.addWidget(self.genre_chip)
         row.addStretch()
         self.top.addLayout(row)
 
+    def _fetch(self, src, page):
+        if self.genre is not None:
+            return src.genre(self.genre.id, page)
+        return src.latest(page) if self.feed == "latest" else src.popular(page)
+
     def _feed(self, f: str) -> None:
         self.feed = f
+        self.genre = None
+        self.genre_chip.setText("Genres ▾")
         self.restart()
+
+    def _load_genres(self, then=None) -> None:
+        """Genres of the enabled sources that have some (asked once per source)."""
+        missing = [s for s in (self.app.sources.get(c.id) for c in self.enabled())
+                   if s is not None and has_genres(s) and s.config.id not in self.genres]
+        if not missing:
+            if then:
+                then()
+            return
+
+        def load():
+            out = {}
+            for s in missing:
+                try:
+                    out[s.config.id] = tuple(s.genres())
+                except Exception:  # noqa: BLE001 - a site down only hides its genres
+                    pass
+            return out
+
+        def done(found):
+            self.genres.update(found)
+            if then:
+                then()
+        run_async(load, done, lambda _e: then() if then else None)
+
+    def _pick_genre(self) -> None:
+        self.genre_chip.setChecked(self.genre is not None)
+        self._load_genres(self._genre_menu)
+
+    def _genre_menu(self) -> None:
+        names = {}
+        for sid in self.scope_ids():
+            for g in self.genres.get(sid, ()):
+                names.setdefault(g.id, g)
+        if not names:
+            self.app.notice.emit("Aucun genre : les sources actives n'en proposent pas (ou le site ne répond pas)")
+            return
+        menu = QMenu(self)
+        for g in sorted(names.values(), key=lambda g: g.name.lower()):
+            action = menu.addAction(g.name, lambda g=g: self._genre(g))
+            action.setCheckable(True)
+            action.setChecked(self.genre is not None and self.genre.id == g.id)
+        menu.exec(self.genre_chip.mapToGlobal(self.genre_chip.rect().bottomLeft()))
+
+    def _genre(self, g) -> None:
+        self.genre = g
+        self.genre_chip.setText(f"{g.name} ▾")
+        self.genre_chip.setChecked(True)
+        self.restart()
+
+    def scope_ids(self) -> list[str]:
+        return [self.source] if self.source else [s.id for s in self.enabled()]
+
+    def scope(self) -> list[str]:
+        ids = self.scope_ids()
+        if self.genre is None:
+            return ids
+        return [i for i in ids if any(g.id == self.genre.id for g in self.genres.get(i, ()))]
 
     def restart(self) -> None:
         self.lister.reset(self.scope())

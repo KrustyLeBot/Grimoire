@@ -29,6 +29,12 @@ class Source(Protocol):
     def content(self, slug: str, chapter: ChapterInfo) -> Images | Text: ...
     def image_headers(self) -> dict[str, str]: ...
     def series_url(self, slug: str) -> str: ...
+    # Optional: def genres(self) -> tuple[Genre, ...] and def genre(self, genre_id: str, page: int) -> SeriesPage,
+    # for a source whose site lists its series by genre (see has_genres).
+
+
+def has_genres(source) -> bool:
+    return hasattr(source, "genres") and hasattr(source, "genre")
 
 
 @dataclass(frozen=True)

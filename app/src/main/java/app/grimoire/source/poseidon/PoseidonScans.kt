@@ -2,6 +2,7 @@ package app.grimoire.source.poseidon
 
 import app.grimoire.source.ChapterContent
 import app.grimoire.source.ChapterInfo
+import app.grimoire.source.Genre
 import app.grimoire.source.Http
 import app.grimoire.source.Kind
 import app.grimoire.source.NextJs
@@ -74,6 +75,12 @@ class PoseidonScans(override val config: SourceConfig, private val http: Http) :
         return PoseidonParser.search(http.get(url), base)
     }
 
+    override suspend fun genres(): List<Genre> =
+        PoseidonParser.genres(http.get("$base/genres")).ifEmpty { throw SourceException("Genres illisibles : le site a peut-être changé") }
+
+    override suspend fun genre(id: String, page: Int): SeriesPage =
+        PoseidonParser.genre(http.get("$base/genres/" + URLEncoder.encode(id, "UTF-8") + if (page > 1) "?page=$page" else ""), id, page, ::cover)
+
     override suspend fun details(slug: String): SeriesDetails {
         val page = http.get(seriesUrl(slug))
         val info = PoseidonParser.details(page) ?: throw SourceException("Fiche illisible : le site a peut-être changé")
@@ -133,6 +140,29 @@ object PoseidonParser {
     fun popular(rsc: String): List<SeriesSummary>? =
         NextJs.findList(rsc) { it.containsKey("id") && it.containsKey("title") && it.containsKey("slug") }
             ?.mapNotNull { o -> o.str("slug")?.let { SeriesSummary(it, o.str("title").orEmpty(), null) } }
+
+    /** /genres: one link per genre, `/genres/<id>`, its name in an h3. */
+    fun genres(html: String): List<Genre> =
+        Jsoup.parse(html).select("a[href^='/genres/']").mapNotNull { a ->
+            val id = a.attr("href").removePrefix("/genres/").substringBefore("?").trim('/')
+            val name = a.selectFirst("h3")?.text()?.trim().orEmpty()
+            if (id.isBlank() || name.isBlank()) null else Genre(id, name.replaceFirstChar { it.titlecase(Locale.FRENCH) })
+        }.distinctBy { it.id }
+
+    /**
+     * /genres/<id>?page=N: the genre's series (a link to the series around an h2), 24 a page;
+     * another page when a link to page N+1 exists.
+     */
+    fun genre(html: String, id: String, page: Int, cover: (String) -> String): SeriesPage {
+        val document = Jsoup.parse(html)
+        val items = document.select("ul a[href^='/serie/']").mapNotNull { a ->
+            val slug = a.attr("href").removePrefix("/serie/").substringBefore("/").substringBefore("?")
+            val title = a.selectFirst("h2")?.text() ?: return@mapNotNull null
+            if (slug.isBlank()) null else SeriesSummary(slug, title, cover(slug))
+        }.distinctBy { it.slug }
+        val hasNext = document.select("a[href*='/genres/$id?page=${page + 1}']").isNotEmpty()
+        return SeriesPage(items, hasNext)
+    }
 
     fun search(html: String, base: String): SeriesPage {
         val document = Jsoup.parse(html, base)

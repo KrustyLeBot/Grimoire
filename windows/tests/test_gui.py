@@ -109,3 +109,16 @@ def test_a_typed_isbn_is_kept_and_checked(window):
     assert window.ctrl.set_book_isbn("isbn-9782070612758", " ")
     assert window.app.data.item("files:isbn-9782070612758").isbn is None
     window.back()
+
+
+def test_discover_by_genre(window):
+    from grimoire_win.core.model import Genre
+    tab = window.home.discover
+    tab.genres["poseidon-scans"] = (Genre("action", "Action"),)
+    tab._genre(Genre("action", "Action"))
+    assert tab.scope() == ["poseidon-scans"] and tab.genre_chip.text() == "Action ▾"
+    tab._genre(Genre("autre", "Autre"))
+    assert tab.scope() == []
+    tab._feed("latest")
+    assert tab.genre is None and tab.scope() == ["poseidon-scans"]
+    tab.lister.clear()

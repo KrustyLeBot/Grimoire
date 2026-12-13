@@ -117,9 +117,15 @@ class CoverGrid(QListView):
             self.app.images.get(cell.cover, src.image_headers() if src else None, lambda _i: None)
         return image
 
-    def set_cells(self, cells: list[Cell]) -> None:
+    def set_cells(self, cells: list[Cell], keep_scroll: bool = False) -> None:
+        """With keep_scroll the list stays where it was (a refresh on coming back, a progress change)."""
+        bar = self.verticalScrollBar()
+        position = bar.value()
         self.model_.clear()
         self.append(cells)
+        if keep_scroll and position:
+            self.doItemsLayout()  # the icon layout is otherwise delayed, and the bar's range with it
+            bar.setValue(min(position, bar.maximum()))
 
     def append(self, cells: list[Cell]) -> None:
         for cell in cells:

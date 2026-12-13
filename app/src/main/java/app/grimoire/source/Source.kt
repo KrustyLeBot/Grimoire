@@ -13,6 +13,9 @@ data class SeriesSummary(val slug: String, val title: String, val cover: String?
 
 data class SeriesPage(val items: List<SeriesSummary>, val hasNext: Boolean)
 
+/** A category a source lists its series by (Action, Romance, Manhwa…), browsed in Découvrir. */
+data class Genre(val id: String, val name: String)
+
 /** [id] is the source's own chapter id (Poseidon: the number as text); [locked] = premium, not readable. */
 data class ChapterInfo(
     val id: String,
@@ -63,6 +66,9 @@ interface Source {
     fun imageHeaders(): Map<String, String>
     /** Where to open a series in a browser (and the WebView login). */
     fun seriesUrl(slug: String): String
+    /** The genres the site lists its series by; empty when it has none. */
+    suspend fun genres(): List<Genre> = emptyList()
+    suspend fun genre(id: String, page: Int): SeriesPage = SeriesPage(emptyList(), false)
 }
 
 /** A boolean option of a source type, shown as a switch in the source's settings. */
