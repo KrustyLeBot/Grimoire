@@ -60,7 +60,6 @@ enum class Tab(val label: String) { LIBRARY("Bibliothèque"), DISCOVER("Découvr
 enum class Feed(val label: String) { POPULAR("Populaires"), LATEST("Nouveaux chapitres"), ADDED("Ajouts récents") }
 
 /** The library's shelves, by how a series is read. */
-enum class Shelf(val label: String, val kind: Kind) { MANGAS("Mangas", Kind.MANGA), WEBTOONS("Webtoons", Kind.WEBTOON), BOOKS("Livres", Kind.NOVEL) }
 
 enum class LibraryFilter(val label: String) { READING("En cours"), UNREAD("Non lus"), ALL("Toutes"), DONE("Terminées") }
 
@@ -107,12 +106,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         get() = (stack.lastOrNull() as? Screen.Series)?.takeIf { listDetail && stack.size == 2 && stack[0] == Screen.Home }
 
     // ---- library view ----
-    /** Null: the first shelf that has something. */
-    var shelf by mutableStateOf<Shelf?>(null)
     var libraryFilter by mutableStateOf(LibraryFilter.READING)
 
+    /** Back on the home screen goes to Bibliothèque first, then leaves the app. */
     fun back(): Boolean {
-        if (stack.size == 1) return false
+        if (stack.size == 1) {
+            if (tab == Tab.LIBRARY) return false
+            tab = Tab.LIBRARY
+            return true
+        }
         stack = stack.dropLast(1)
         return true
     }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -207,8 +208,11 @@ private fun TextButtonWhite(text: String, onClick: () -> Unit) {
 @Composable
 private fun ScrollReader(model: ReaderModel, content: Loaded.Images, onMenu: () -> Unit, onPage: (Int) -> Unit) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = model.startPage.coerceIn(0, content.pages.lastIndex.coerceAtLeast(0)))
+    // Folding / unfolding or turning the phone goes back to the full width (the pan would be off).
+    val screen = LocalConfiguration.current.let { it.screenWidthDp to it.screenHeightDp }
     var scale by remember(model.chapter) { mutableFloatStateOf(1f) }
     var offsetX by remember(model.chapter) { mutableFloatStateOf(0f) }
+    LaunchedEffect(screen) { scale = 1f; offsetX = 0f }
 
     LaunchedEffect(list, model.chapter) {
         snapshotFlow {
@@ -288,8 +292,10 @@ private fun PagesReader(model: ReaderModel, content: Loaded.Images, rtl: Boolean
     val count = content.pages.size + 1 // + the end card
     val pager = rememberPagerState(initialPage = model.startPage.coerceIn(0, count - 1)) { count }
     val scope = rememberCoroutineScope()
+    val screen = LocalConfiguration.current.let { it.screenWidthDp to it.screenHeightDp }
     var scale by remember(model.chapter) { mutableFloatStateOf(1f) }
     var offset by remember(model.chapter) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    LaunchedEffect(screen) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero }
 
     LaunchedEffect(pager, model.chapter) {
         snapshotFlow { pager.currentPage }.collect { p ->

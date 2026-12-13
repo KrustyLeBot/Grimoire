@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QL
                                QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
 from ..books import store as books
-from ..core.model import Kind
 from ..services.async_util import run_async
 from ..services.lister import Lister
 from ..sources.source import CHAPTER_RANGES, FilterSpec, SearchFilters, has_added, has_filters, has_genres
@@ -15,7 +14,6 @@ from . import widgets as w
 
 FEEDS = (("popular", "Populaires"), ("latest", "Nouveaux chapitres"), ("added", "Ajouts récents"))
 FILTERS = (("reading", "En cours"), ("unread", "Non lus"), ("all", "Toutes"), ("done", "Terminées"))
-SHELVES = ((Kind.MANGA, "Mangas"), (Kind.WEBTOON, "Webtoons"), (Kind.NOVEL, "Livres"))
 NARROW = 640  # below, the rail becomes a bar at the bottom
 SIDE_MIN = 1280  # from this window width, a series opens next to the home screen
 SIDE_W = 460
@@ -186,20 +184,6 @@ class LibraryTab(QWidget):
         header.addWidget(w.tool("add", "Ajouter un livre (EPUB)", window.pick_book))
         layout.addLayout(header)
 
-        self.shelf: Kind | None = None  # None: the first shelf that has something
-        shelves = QHBoxLayout()
-        shelves.setSpacing(0)
-        self.shelf_group = QButtonGroup(self)
-        self.shelf_buttons = {}
-        for kind, text in SHELVES:
-            b = w.segment(text)
-            b.clicked.connect(lambda _=False, k=kind: self._shelf(k))
-            self.shelf_group.addButton(b)
-            self.shelf_buttons[kind] = b
-            shelves.addWidget(b)
-        shelves.addStretch()
-        layout.addLayout(shelves)
-
         self.filter = "reading"
         row, _ = _chips(FILTERS, self.filter, self._filter, self)
         layout.addLayout(row)
@@ -254,10 +238,6 @@ class LibraryTab(QWidget):
         self.filter = f
         self.reload(keep_scroll=False)
 
-    def _shelf(self, k: Kind) -> None:
-        self.shelf = k
-        self.reload(keep_scroll=False)
-
     def entries(self):
         """Each library item with its unread count, started / finished, and reading progress (0–1 or None)."""
         data = self.app.data
@@ -281,18 +261,11 @@ class LibraryTab(QWidget):
         data = self.app.data
         present = self.app.books.present()
         entries = self.entries()
-        counts = {k: sum(1 for e in entries if e[0].kind == k) for k, _ in SHELVES}
-        shelf = self.shelf or next((k for k, _ in SHELVES if counts[k]), Kind.MANGA)
-        for kind, text in SHELVES:
-            b = self.shelf_buttons[kind]
-            b.setText(f"{text}  {counts[kind]}")
-            b.setChecked(kind == shelf)
-        on_shelf = [e for e in entries if e[0].kind == shelf]
         keep = {"reading": lambda e: e[2] and not e[3], "unread": lambda e: not e[2], "all": lambda e: True,
                 "done": lambda e: e[3]}[self.filter]
-        rows = sorted((e for e in on_shelf if keep(e)), key=lambda e: -(e[5].last.at if e[5].last else e[0].added))
+        rows = sorted((e for e in entries if keep(e)), key=lambda e: -(e[5].last.at if e[5].last else e[0].added))
 
-        reading = [e for e in on_shelf if e[2] and not e[3] and e[5].last]
+        reading = [e for e in entries if e[2] and not e[3] and e[5].last]  # the last thing read, whatever it is
         last = max(reading, key=lambda e: e[5].last.at, default=None) if self.filter in ("reading", "all") else None
         self._resume_target = last
         self.resume.setVisible(last is not None)
@@ -324,10 +297,8 @@ class LibraryTab(QWidget):
                                     selected=item.key == self._selected))
         self.grid.set_cells(cells, keep_scroll=keep_scroll)
         self.empty.setVisible(not cells)
-        label = dict(SHELVES)[shelf]
         self.empty.setText("Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\n"
                            "Pour un livre, ouvre un fichier EPUB avec Grimoire ou touche +." if not data.library
-                           else f"Rien dans « {label} » pour l'instant." if not on_shelf
                            else f"Rien dans « {dict(FILTERS)[self.filter]} ».")
 
     def _resume(self) -> None:

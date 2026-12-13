@@ -16,6 +16,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +51,15 @@ fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
     var keepOn by remember { mutableStateOf(settings.keepScreenOn) }
     var textSize by remember { mutableFloatStateOf(settings.textSize.toFloat()) }
     var wifiOnly by remember { mutableStateOf(settings.wifiOnlyDownloads) }
-    var size by remember { mutableLongStateOf(vm.app.downloads.sizeBytes()) }
+    val doneChapters by vm.app.downloads.done.collectAsState()
+    // Sizes read off the main thread (thousands of downloaded pages), again when they change.
+    var size by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(doneChapters) { size = withContext(Dispatchers.IO) { vm.app.downloads.sizeBytes() } }
     var confirmDelete by remember { mutableStateOf(false) }
-    val bookBytes = remember { vm.app.books.sizeBytes() }
+    // Recomputed when a book comes or goes (the screen is a tab: it stays composed).
+    val presentBooks by vm.app.books.present.collectAsState()
+    var bookBytes by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(presentBooks) { bookBytes = withContext(Dispatchers.IO) { vm.app.books.sizeBytes() } }
     var bookTheme by remember { mutableStateOf(BookTheme.of(settings.bookTheme)) }
 
     Scaffold(topBar = { SuiteTopBar("Paramètres", onBack = if (embedded) null else ({ vm.back() })) }) { padding ->
@@ -80,14 +90,14 @@ fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
             SectionTitle("Téléchargements")
             SettingsCard {
                 Toggle("Wi-Fi uniquement", "Les téléchargements attendent le Wi-Fi", wifiOnly) { wifiOnly = it; settings.wifiOnlyDownloads = it }
-                Text("Espace utilisé : ${size / 1_000_000} Mo", fontWeight = FontWeight.SemiBold)
+                Text("Espace utilisé : ${humanSize(size)}", fontWeight = FontWeight.SemiBold)
                 SettingsHint("Gardés sur le téléphone seulement : ils ne sont pas synchronisés.")
                 OutlinedButton(onClick = { confirmDelete = true }, enabled = size > 0) { Text("Tout supprimer") }
             }
 
             SectionTitle("Livres")
             SettingsCard {
-                Text("Fichiers EPUB : ${bookBytes / 1_000_000} Mo", fontWeight = FontWeight.SemiBold)
+                Text("Fichiers EPUB : ${humanSize(bookBytes)}", fontWeight = FontWeight.SemiBold)
                 SettingsHint("Rangés dans Documents/Grimoire/books, au nom de chaque livre, et synchronisés avec tes autres appareils comme ta lecture. Le lien de téléchargement d'un livre est gardé aussi.")
                 Text("Couleurs de lecture", fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -110,7 +120,7 @@ fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
     }
     if (confirmDelete) {
         ConfirmDialog(
-            "Supprimer tous les téléchargements ?", "${size / 1_000_000} Mo libérés. Tes lectures sont gardées.", "Tout supprimer",
+            "Supprimer tous les téléchargements ?", "${humanSize(size)} libérés. Tes lectures sont gardées.", "Tout supprimer",
             onConfirm = { vm.app.downloads.deleteAll(); size = 0 }, onDismiss = { confirmDelete = false }, destructive = true,
         )
     }
@@ -125,4 +135,13 @@ private fun Toggle(title: String, hint: String, value: Boolean, onChange: (Boole
         }
         Switch(value, onChange)
     }
+}
+
+/** A size the French way: "350 Ko", "1,4 Mo", "12 Mo", "1,2 Go" (a few books are well under 1 Mo). */
+fun humanSize(n: Long): String = when {
+    n <= 0 -> "0 Mo"
+    n < 1_000_000 -> "${maxOf(1, (n + 500) / 1000)} Ko"
+    n < 10_000_000 -> String.format(java.util.Locale.FRANCE, "%.1f Mo", n / 1e6)
+    n < 1_000_000_000 -> "${(n + 500_000) / 1_000_000} Mo"
+    else -> String.format(java.util.Locale.FRANCE, "%.1f Go", n / 1e9)
 }

@@ -12,7 +12,15 @@ from .book_reader import THEMES
 
 
 def megabytes(n: int) -> str:
-    return f"{n / 1_000_000:.0f} Mo"
+    """A size the French way: "350 Ko", "1,4 Mo", "12 Mo", "1,2 Go" (a few books are well under 1 Mo)."""
+    if n <= 0:
+        return "0 Mo"
+    if n < 1_000_000:
+        return f"{max(1, round(n / 1000))} Ko"
+    if n < 1_000_000_000:
+        mb = n / 1_000_000
+        return (f"{mb:.1f}".replace(".", ",") if mb < 10 else f"{mb:.0f}") + " Mo"
+    return f"{n / 1_000_000_000:.1f}".replace(".", ",") + " Go"
 
 
 class SettingsScreen(QWidget):

@@ -36,16 +36,13 @@ def window(qapp, tmp_path):
 
 def test_library_shows_series_and_books(window):
     lib = window.home.library
-    titles = lambda: [lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())]  # noqa: E731
-    assert titles() == ["Solo Leveling"]  # first shelf with something: Webtoons, "En cours"
+    titles = lambda: {lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())}  # noqa: E731
+    assert titles() == {"Solo Leveling"}  # "En cours": every kind together
     assert lib.resume.isVisibleTo(lib)
-    lib._shelf(Kind.NOVEL)
-    assert titles() == []  # the book is not started
     lib._filter("unread")
-    assert titles() == ["Le Petit Prince"]
+    assert titles() == {"Le Petit Prince"}  # not started
     lib._filter("all")
-    lib._shelf(Kind.MANGA)
-    assert titles() == []
+    assert titles() == {"Solo Leveling", "Le Petit Prince"}
 
 
 def test_series_opens_beside_the_home_on_a_wide_window(qapp, window):
