@@ -11,6 +11,8 @@ from .model import ChapterInfo, Kind, SeriesDetails
 class SeriesCache:
     def __init__(self, root: Path):
         self.root = Path(root)
+        # Decoded files by path, with the file's date: the library reads every series at each redraw.
+        self._memory: dict[Path, tuple[int, SeriesDetails | None]] = {}
 
     def _file(self, source: str, slug: str) -> Path:
         return self.root / source / f"{slug.replace('/', '_')}.json"
@@ -21,13 +23,23 @@ class SeriesCache:
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(encode(d), ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, f)
+        self._memory[f] = (f.stat().st_mtime_ns, d)
 
     def load(self, source: str, slug: str) -> SeriesDetails | None:
         f = self._file(source, slug)
         try:
-            return decode(json.loads(f.read_text(encoding="utf-8"))) if f.exists() else None
-        except (OSError, ValueError, KeyError):
+            modified = f.stat().st_mtime_ns
+        except OSError:
             return None
+        kept = self._memory.get(f)
+        if kept is not None and kept[0] == modified:
+            return kept[1]
+        try:
+            d = decode(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError):
+            d = None
+        self._memory[f] = (modified, d)
+        return d
 
 
 def encode(d: SeriesDetails) -> dict:

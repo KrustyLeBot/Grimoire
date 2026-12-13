@@ -17,6 +17,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
@@ -36,6 +38,7 @@ import app.grimoire.ui.GrimoireTheme
 import app.grimoire.ui.HistoryScreen
 import app.grimoire.ui.HomeScreen
 import app.grimoire.ui.HomeFrame
+import app.grimoire.ui.SidePaneWidth
 import app.grimoire.ui.WindowWidth
 import app.grimoire.ui.windowWidth
 import app.grimoire.ui.LoginScreen
@@ -55,7 +58,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) receive(intent)
         setContent {
             GrimoireTheme {
-                BackHandler(enabled = vm.stack.size > 1) { vm.back() }
+                BackHandler(enabled = vm.stack.size > 1 || vm.tab != Tab.LIBRARY) { vm.back() }
                 // Each screen of the stack keeps its saved state (scroll of a list, filters, the text
                 // typed): coming back from a series finds the search or the library where it was.
                 val saved = rememberSaveableStateHolder()
@@ -68,13 +71,20 @@ class MainActivity : ComponentActivity() {
                 }
                 vm.listDetail = windowWidth() == WindowWidth.EXPANDED
                 val side = vm.sideSeries
-                if (side != null) {
-                    // Wide window: the series next to the home screen, each keeping its own state.
-                    saved.SaveableStateProvider(keys.first()) {
-                        HomeFrame(vm, side = { saved.SaveableStateProvider(keys.last()) { SeriesScreen(vm, side) } }) { HomeScreen(vm) }
+                // The home screen and the screen on top each stay at one place in the composition,
+                // whatever the window's width: folding / unfolding or turning the phone, and opening a
+                // series next to the list, keep both where they were.
+                Box(Modifier.fillMaxSize()) {
+                    if (vm.stack.size == 1 || side != null) {
+                        saved.SaveableStateProvider(keys.first()) { HomeFrame(vm, reserveSide = side != null) { HomeScreen(vm) } }
                     }
-                } else {
-                    saved.SaveableStateProvider(keys.last()) { Current() }
+                    if (vm.stack.size > 1) {
+                        saved.SaveableStateProvider(keys.last()) {
+                            // Wide window: the series in the room the home screen keeps on its right.
+                            val place = if (side != null) Modifier.align(Alignment.TopEnd).width(SidePaneWidth).fillMaxHeight() else Modifier.fillMaxSize()
+                            Box(place) { Current() }
+                        }
+                    }
                 }
                 if (vm.pendingImport != null) MoveBookDialog(vm)
             }
@@ -84,7 +94,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Current() {
         when (val s = vm.screen) {
-            Screen.Home -> HomeFrame(vm, side = null) { HomeScreen(vm) }
+            Screen.Home -> Unit  // drawn by setContent, under the screens above it
             is Screen.Series -> SeriesScreen(vm, s)
             is Screen.Reader -> Reader(s)
             Screen.Sources -> SourcesScreen(vm)

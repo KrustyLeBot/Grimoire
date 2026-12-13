@@ -14,16 +14,30 @@ class SeriesCache(context: Context) {
 
     private fun file(source: String, slug: String) = File(File(dir, source), "${slug.replace('/', '_')}.json")
 
+    /**
+     * Decoded files, by path, with the date of the file they came from: the library reads the
+     * chapters of every series at each redraw, which must not parse JSON from the disk each time.
+     */
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, SeriesDetails?>>()
+
     fun save(source: String, details: SeriesDetails) {
         val f = file(source, details.slug)
         f.parentFile?.mkdirs()
         val tmp = File(f.parentFile, "${f.name}.tmp")
         tmp.writeText(encode(details).toString())
         tmp.renameTo(f)
+        memory[f.path] = f.lastModified() to details
     }
 
-    fun load(source: String, slug: String): SeriesDetails? =
-        file(source, slug).takeIf { it.exists() }?.let { runCatching { decode(JSONObject(it.readText())) }.getOrNull() }
+    fun load(source: String, slug: String): SeriesDetails? {
+        val f = file(source, slug)
+        val modified = f.lastModified() // 0 when missing
+        if (modified == 0L) return null
+        memory[f.path]?.let { (at, details) -> if (at == modified) return details }
+        val details = runCatching { decode(JSONObject(f.readText())) }.getOrNull()
+        memory[f.path] = modified to details
+        return details
+    }
 
     companion object {
         fun encode(d: SeriesDetails): JSONObject = JSONObject()

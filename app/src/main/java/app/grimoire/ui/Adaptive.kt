@@ -2,6 +2,7 @@ package app.grimoire.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -61,14 +62,19 @@ private val Tab.icon: ImageVector
 
 /**
  * The home screen's frame: destinations in a bar at the bottom on a compact window, in a rail on
- * the left otherwise; on an expanded window the series picked shows on the right ([side]).
+ * the left otherwise; on an expanded window room is kept on the right for the series picked
+ * ([reserveSide]: the series itself is drawn over that room by the activity, so that it keeps its
+ * state when the window changes size).
+ *
+ * The content stays at the same place in the composition in every width: folding or unfolding a
+ * Fold, or turning a phone, keeps the lists where they were (scroll, text typed).
  */
 @Composable
-fun HomeFrame(vm: MainViewModel, side: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
-    val width = windowWidth()
-    if (width == WindowWidth.COMPACT) {
-        Scaffold(
-            bottomBar = {
+fun HomeFrame(vm: MainViewModel, reserveSide: Boolean, content: @Composable () -> Unit) {
+    val compact = windowWidth() == WindowWidth.COMPACT
+    Scaffold(
+        bottomBar = {
+            if (compact) {
                 NavigationBar {
                     Tab.entries.forEach { t ->
                         NavigationBarItem(
@@ -78,28 +84,26 @@ fun HomeFrame(vm: MainViewModel, side: (@Composable () -> Unit)?, content: @Comp
                         )
                     }
                 }
-            },
-        ) { padding ->
-            Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) { content() }
-        }
-        return
-    }
-    Scaffold { padding ->
+            }
+        },
+    ) { padding ->
         Row(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
-            NavigationRail(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                Tab.entries.forEach { t ->
-                    NavigationRailItem(
-                        selected = vm.tab == t, onClick = { vm.tab = t },
-                        icon = { Icon(t.icon, null) },
-                        label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
+            if (!compact) {
+                NavigationRail(windowInsets = WindowInsets(0), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    Tab.entries.forEach { t ->
+                        NavigationRailItem(
+                            selected = vm.tab == t, onClick = { vm.tab = t },
+                            icon = { Icon(t.icon, null) },
+                            label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
-            if (side != null) {
+            if (reserveSide) {
                 VerticalDivider()
-                Box(Modifier.width(SidePaneWidth).fillMaxHeight()) { side() }
+                Spacer(Modifier.width(SidePaneWidth).fillMaxHeight())
             }
         }
     }

@@ -66,9 +66,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -83,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,7 +96,6 @@ import app.grimoire.LibraryFilter
 import app.grimoire.Lister
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
-import app.grimoire.Shelf
 import app.grimoire.Tab as HomeTab
 import app.grimoire.book.Books
 import app.grimoire.data.LibraryItem
@@ -122,11 +119,15 @@ fun HomeScreen(vm: MainViewModel) {
     val storeError by vm.store.error.collectAsState()
     Column(Modifier.fillMaxSize()) {
         if (vm.tab != HomeTab.SETTINGS) Banners(vm, online, storeError)
-        when (vm.tab) {
-            HomeTab.LIBRARY -> LibraryTab(vm, online)
-            HomeTab.DISCOVER -> DiscoverTab(vm, online)
-            HomeTab.SEARCH -> SearchTab(vm, online)
-            HomeTab.SETTINGS -> SettingsScreen(vm, embedded = true)
+        // Each tab keeps its own state (scroll, text typed) while another one is shown.
+        val tabs = rememberSaveableStateHolder()
+        tabs.SaveableStateProvider(vm.tab.name) {
+            when (vm.tab) {
+                HomeTab.LIBRARY -> LibraryTab(vm, online)
+                HomeTab.DISCOVER -> DiscoverTab(vm, online)
+                HomeTab.SEARCH -> SearchTab(vm, online)
+                HomeTab.SETTINGS -> SettingsScreen(vm, embedded = true)
+            }
         }
     }
 }
@@ -184,9 +185,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
             Entry(item, unread, started, started && unread == 0, if (total > 0 && started) (total - unread).toFloat() / total else null)
         }
     }
-    val shelf = vm.shelf ?: Shelf.entries.firstOrNull { s -> entries.any { it.item.kind == s.kind } } ?: Shelf.MANGAS
-    val onShelf = entries.filter { it.item.kind == shelf.kind }
-    val shown = onShelf.filter { e ->
+    val shown = entries.filter { e ->
         when (vm.libraryFilter) {
             LibraryFilter.READING -> e.started && !e.finished
             LibraryFilter.UNREAD -> !e.started
@@ -194,7 +193,8 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
             LibraryFilter.DONE -> e.finished
         }
     }.sortedByDescending { data.progress[it.item.key]?.last?.at ?: it.item.added }
-    val resume = onShelf.filter { it.started && !it.finished }
+    // The last thing read, whatever it is (series or book).
+    val resume = entries.filter { it.started && !it.finished }
         .mapNotNull { e -> data.progress[e.item.key]?.last?.let { e to it } }
         .maxByOrNull { it.second.at }
         ?.takeIf { vm.libraryFilter == LibraryFilter.READING || vm.libraryFilter == LibraryFilter.ALL }
@@ -217,22 +217,6 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                 }
             }
         }
-        full("shelves") {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Shelf.entries.forEachIndexed { i, s ->
-                    val n = entries.count { it.item.kind == s.kind }
-                    SegmentedButton(
-                        selected = shelf == s, onClick = { vm.shelf = s },
-                        shape = SegmentedButtonDefaults.itemShape(i, Shelf.entries.size), icon = {},
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(s.label, maxLines = 1, fontWeight = FontWeight.SemiBold)
-                            Text("$n", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
         full("filters") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LibraryFilter.entries.forEach { f ->
@@ -246,7 +230,6 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                 Empty(
                     when {
                         data.library.isEmpty() -> "Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\nPour un livre, ouvre un fichier EPUB avec Grimoire ou touche +."
-                        onShelf.isEmpty() -> "Rien dans « ${shelf.label} » pour l'instant."
                         else -> "Rien dans « ${vm.libraryFilter.label} »."
                     },
                 )
@@ -419,6 +402,8 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Wide enough: the filters stay on the left; otherwise they open from the bottom.
         val panel = maxWidth >= 720.dp
+        // Unfolded with the sheet open: the panel replaces it, and folding again does not reopen it.
+        LaunchedEffect(panel) { if (panel) sheet = false }
         Row(Modifier.fillMaxSize()) {
             if (panel) {
                 Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(Gutter)) {
