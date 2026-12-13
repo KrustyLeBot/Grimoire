@@ -198,7 +198,6 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
         .mapNotNull { e -> data.progress[e.item.key]?.last?.let { e to it } }
         .maxByOrNull { it.second.at }
         ?.takeIf { vm.libraryFilter == LibraryFilter.READING || vm.libraryFilter == LibraryFilter.ALL }
-    val side = vm.sideSeries
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CoverMin),
@@ -247,7 +246,8 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                 SeriesCell(
                     title = item.title, cover = item.cover ?: vm.app.books.localCover(item.slug), source = item.source,
                     subtitle = if (item.slug in books) state else "$state · fichier absent", progress = e.progress,
-                    onClick = { vm.open(Screen.Book(item.slug)) },
+                    selected = vm.isSide(item.source, item.slug),
+                    onClick = { vm.openDetail(Screen.Book(item.slug)) },
                 )
             } else {
                 val offline = done.any { it.startsWith(seriesKey(item.source, item.slug.replace('/', '_')) + ":") }
@@ -260,8 +260,8 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                         else -> "Pas commencé"
                     },
                     progress = e.progress, enabled = online || offline,
-                    selected = side?.source == item.source && side.slug == item.slug,
-                    onClick = { vm.openSeries(Screen.Series(item.source, item.slug, item.title, item.cover)) },
+                    selected = vm.isSide(item.source, item.slug),
+                    onClick = { vm.openDetail(Screen.Series(item.source, item.slug, item.title, item.cover)) },
                 )
             }
         }
@@ -557,7 +557,6 @@ private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, 
         derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= grid.layoutInfo.totalItemsCount - 6 } ?: false }
     }
     LaunchedEffect(nearEnd, listing.items.size) { if (nearEnd) lister.more() }
-    val side = vm.sideSeries
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Adaptive(CoverMin),
@@ -571,8 +570,8 @@ private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, 
                 f.series.title, f.series.cover, f.source,
                 badge = if (ranked) "${i + 1}" else null,
                 subtitle = if (showSource) data.sources.firstOrNull { it.id == f.source }?.name else null,
-                selected = side?.source == f.source && side.slug == f.series.slug,
-                onClick = { vm.openSeries(Screen.Series(f.source, f.series.slug, f.series.title, f.series.cover)) },
+                selected = vm.isSide(f.source, f.series.slug),
+                onClick = { vm.openDetail(Screen.Series(f.source, f.series.slug, f.series.title, f.series.cover)) },
             )
         }
         item(span = { GridItemSpan(maxLineSpan) }) {

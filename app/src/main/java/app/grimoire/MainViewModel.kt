@@ -96,14 +96,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     var listDetail = false
 
-    fun openSeries(s: Screen.Series) {
-        val shown = stack.size >= 2 && stack.last() is Screen.Series && stack[stack.size - 2] == Screen.Home
+    /** A series' or a book's page: shown next to the home screen on a wide window. */
+    private val Screen.isDetail get() = this is Screen.Series || this is Screen.Book
+
+    /** Opens a series' or a book's page; on a wide window it replaces the one shown beside the list. */
+    fun openDetail(s: Screen) {
+        val shown = stack.size >= 2 && stack.last().isDetail && stack[stack.size - 2] == Screen.Home
         if (listDetail && shown) stack = stack.dropLast(1) + s else open(s)
     }
 
-    /** The series shown next to the home screen, on a wide screen. */
-    val sideSeries: Screen.Series?
-        get() = (stack.lastOrNull() as? Screen.Series)?.takeIf { listDetail && stack.size == 2 && stack[0] == Screen.Home }
+    /** The series or book shown next to the home screen, on a wide window. */
+    val sideScreen: Screen?
+        get() = stack.lastOrNull()?.takeIf { it.isDetail && listDetail && stack.size == 2 && stack[0] == Screen.Home }
+
+    /** Whether this library item or listing entry is the one shown beside the list. */
+    fun isSide(source: String, slug: String): Boolean = when (val side = sideScreen) {
+        is Screen.Series -> side.source == source && side.slug == slug
+        is Screen.Book -> source == Books.SOURCE && side.id == slug
+        else -> false
+    }
 
     // ---- library view ----
     var libraryFilter by mutableStateOf(LibraryFilter.READING)
