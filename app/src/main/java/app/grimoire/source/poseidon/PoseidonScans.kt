@@ -2,6 +2,9 @@ package app.grimoire.source.poseidon
 
 import app.grimoire.source.ChapterContent
 import app.grimoire.source.ChapterInfo
+import app.grimoire.source.FilterOption
+import app.grimoire.source.FilterSpec
+import app.grimoire.source.SearchFilters
 import app.grimoire.source.Genre
 import app.grimoire.source.Http
 import app.grimoire.source.Kind
@@ -63,16 +66,21 @@ class PoseidonScans(override val config: SourceConfig, private val http: Http) :
         return SeriesPage(list.map { it.copy(cover = cover(it.slug)) }, hasNext = false)
     }
 
-    override suspend fun search(query: String, page: Int): SeriesPage {
-        val url = buildString {
-            append("$base/series")
-            val params = buildList {
-                if (query.isNotBlank()) add("search=" + URLEncoder.encode(query, "UTF-8"))
-                if (page > 1) add("page=$page")
-            }
-            if (params.isNotEmpty()) append("?").append(params.joinToString("&"))
-        }
-        return PoseidonParser.search(http.get(url), base)
+    override suspend fun search(query: String, page: Int, filters: SearchFilters): SeriesPage =
+        PoseidonParser.search(http.get(PoseidonParser.searchUrl(base, query, page, filters)), base)
+
+    /** /series sorted by the date a series was added: the site's own default order. */
+    override suspend fun added(page: Int): SeriesPage = search("", page, SearchFilters(sort = SORT_ADDED))
+
+    override suspend fun filters(): FilterSpec {
+        val (genres, types) = PoseidonParser.filterTags(http.get("$base/series"))
+        return FilterSpec(
+            types = types.map { FilterOption(it, PoseidonParser.typeLabel(it)) },
+            sorts = SORTS,
+            statuses = STATUSES,
+            genres = genres,
+            chapters = true,
+        )
     }
 
     override suspend fun genres(): List<Genre> =
@@ -116,6 +124,24 @@ class PoseidonScans(override val config: SourceConfig, private val http: Http) :
 
     companion object {
         const val OPTION_PREMIUM = "show_premium"
+        const val SORT_ADDED = "recent"
+
+        /** The site's own sort orders (`sortBy`). */
+        val SORTS = listOf(
+            FilterOption("latest_chapter", "Dernier chapitre"),
+            FilterOption("popular", "Popularité"),
+            FilterOption(SORT_ADDED, "Ajouts récents"),
+            FilterOption("most_chapters", "Plus de chapitres"),
+            FilterOption("alpha", "A → Z"),
+        )
+
+        /** `status`, as the site writes it. */
+        val STATUSES = listOf(
+            FilterOption("en cours", "En cours"),
+            FilterOption("terminé", "Terminé"),
+            FilterOption("en pause", "En pause"),
+            FilterOption("annulé", "Annulé"),
+        )
 
         val TYPE = SourceType(
             id = "poseidon-scans",
@@ -137,6 +163,48 @@ class PoseidonScans(override val config: SourceConfig, private val http: Http) :
 
 /** The parsing, apart from the network so it can be unit-tested on saved pages. */
 object PoseidonParser {
+    /**
+     * /series with the site's filters: `search`, `tags` (genres and types, comma-separated: series
+     * with any of them), `sortBy`, `status`, `minChapters`/`maxChapters`, `page`.
+     */
+    fun searchUrl(base: String, query: String, page: Int, filters: SearchFilters = SearchFilters()): String {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+        val params = buildList {
+            if (query.isNotBlank()) add("search=" + enc(query.trim()))
+            val tags = filters.types.sorted() + filters.genres.sorted()
+            if (tags.isNotEmpty()) add("tags=" + enc(tags.joinToString(",")))
+            filters.sort?.let { add("sortBy=" + enc(it)) }
+            filters.status?.let { add("status=" + enc(it)) }
+            filters.chapters?.let { r ->
+                add("minChapters=${r.min}")
+                add("maxChapters=${r.max ?: 500}")
+            }
+            if (page > 1) add("page=$page")
+        }
+        return "$base/series" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
+    }
+
+    /**
+     * The genres and types the /series filters offer: `allTags` and `allTypes` in the page's
+     * flight data (where quotes are escaped).
+     */
+    fun filterTags(html: String): Pair<List<String>, List<String>> {
+        val text = html.replace("\\\"", "\"")
+        fun list(name: String): List<String> {
+            val body = Regex(""""$name"\s*:\s*\[(.*?)]""").find(text)?.groupValues?.get(1) ?: return emptyList()
+            return Regex(""""((?:[^"\\]|\\.)*)"""").findAll(body).map { it.groupValues[1].replace("\\u0026", "&") }
+                .filter { it.isNotBlank() }.distinct().toList()
+        }
+        return list("allTags") to list("allTypes")
+    }
+
+    fun typeLabel(raw: String): String = when (raw.uppercase(Locale.ROOT)) {
+        "MANGA" -> "Manga"
+        "MANHWA" -> "Manhwa"
+        "MANHUA" -> "Manhua"
+        else -> raw.lowercase(Locale.FRENCH).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+    }
+
     fun popular(rsc: String): List<SeriesSummary>? =
         NextJs.findList(rsc) { it.containsKey("id") && it.containsKey("title") && it.containsKey("slug") }
             ?.mapNotNull { o -> o.str("slug")?.let { SeriesSummary(it, o.str("title").orEmpty(), null) } }

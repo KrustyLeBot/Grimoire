@@ -1,120 +1,132 @@
 package app.grimoire.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.unit.dp
 import app.grimoire.Feed
+import app.grimoire.LibraryFilter
 import app.grimoire.Lister
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
-import app.grimoire.book.Books
+import app.grimoire.Shelf
 import app.grimoire.Tab as HomeTab
+import app.grimoire.book.Books
+import app.grimoire.data.LibraryItem
 import app.grimoire.data.seriesKey
+import app.grimoire.source.ChapterRange
+import app.grimoire.source.FilterOption
+import app.grimoire.source.FilterSpec
+import app.grimoire.source.SearchFilters
 import app.grimoire.suite.SuiteBanner
-import app.grimoire.suite.SuiteTopBar
 import app.grimoire.suite.Tone
 import app.grimoire.suite.UpdateBanner
 
+/** Covers are at least this wide: 3 a row on a phone, 4 on a wider one (Fold 8 folded), more on a big screen. */
+private val CoverMin = 92.dp
+private val Gutter = 16.dp
+
+/** The home screen's content, framed by [HomeFrame] (bottom bar or rail). */
 @Composable
 fun HomeScreen(vm: MainViewModel) {
     val online by vm.app.online.collectAsState()
     val storeError by vm.store.error.collectAsState()
-    val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openBookFile) }
-    Scaffold(
-        topBar = {
-            SuiteTopBar("Grimoire") {
-                IconButton(onClick = { pickBook.launch(arrayOf("application/epub+zip", "application/octet-stream")) }) {
-                    Icon(Icons.Default.Add, "Ajouter un livre (EPUB)")
-                }
-                IconButton(onClick = { vm.open(Screen.Settings) }) { Icon(Icons.Default.Settings, "Paramètres") }
-            }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Banners(vm, online, storeError)
-            TabRow(selectedTabIndex = vm.tab.ordinal) {
-                HomeTab.entries.forEach { t ->
-                    // One line even on narrow screens or with a large system font.
-                    Tab(
-                        selected = vm.tab == t, onClick = { vm.tab = t },
-                        text = { Text(t.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, letterSpacing = 0.sp)) },
-                    )
-                }
-            }
-            when (vm.tab) {
-                HomeTab.LIBRARY -> LibraryTab(vm, online)
-                HomeTab.DISCOVER -> DiscoverTab(vm, online)
-                HomeTab.SEARCH -> SearchTab(vm, online)
-            }
+    Column(Modifier.fillMaxSize()) {
+        if (vm.tab != HomeTab.SETTINGS) Banners(vm, online, storeError)
+        when (vm.tab) {
+            HomeTab.LIBRARY -> LibraryTab(vm, online)
+            HomeTab.DISCOVER -> DiscoverTab(vm, online)
+            HomeTab.SEARCH -> SearchTab(vm, online)
+            HomeTab.SETTINGS -> SettingsScreen(vm, embedded = true)
         }
     }
 }
@@ -144,81 +156,169 @@ private fun Banners(vm: MainViewModel, online: Boolean, storeError: String?) {
     vm.notice?.let { SuiteBanner(it) }
 }
 
-private enum class LibraryFilter(val label: String) { READING("En cours"), ALL("Tout"), DONE("Terminés") }
+private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+// ---------------- Bibliothèque ----------------
+
+private data class Entry(val item: LibraryItem, val unread: Int, val started: Boolean, val finished: Boolean, val progress: Float?)
 
 @Composable
 private fun LibraryTab(vm: MainViewModel, online: Boolean) {
     val data by vm.data.collectAsState()
     val done by vm.app.downloads.done.collectAsState()
     val books by vm.app.books.present.collectAsState()
-    var filter by rememberSaveable { mutableStateOf(LibraryFilter.READING) }
+    val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openBookFile) }
     // Reading the series map makes the counts follow refreshes.
     vm.series.size
-    val items = data.library
-        .map { it to vm.unread(it) }
-        .filter { (item, unread) ->
+    val entries = data.library.map { item ->
+        val p = data.progress[item.key]
+        if (item.source == Books.SOURCE) {
+            val read = Books.READ in p?.read.orEmpty()
+            Entry(item, if (read) 0 else 1, started = read || p?.last != null, finished = read, progress = if (read) 1f else p?.last?.let { Books.percent(it) / 100f })
+        } else {
+            val unread = vm.unread(item)
+            val total = vm.cachedChapters(item.source, item.slug).count { !it.locked }
             // Marking chapters read by hand counts as started, like reading one.
-            val started = data.progress[item.key]?.let { it.last != null || it.read.isNotEmpty() } == true
-            when (filter) {
-                LibraryFilter.READING -> !started || unread > 0
-                LibraryFilter.ALL -> true
-                LibraryFilter.DONE -> started && unread == 0
-            }
+            val started = p?.let { it.last != null || it.read.isNotEmpty() } == true
+            Entry(item, unread, started, started && unread == 0, if (total > 0 && started) (total - unread).toFloat() / total else null)
         }
-        .sortedByDescending { (item, _) -> data.progress[item.key]?.last?.at ?: item.added }
+    }
+    val shelf = vm.shelf ?: Shelf.entries.firstOrNull { s -> entries.any { it.item.kind == s.kind } } ?: Shelf.MANGAS
+    val onShelf = entries.filter { it.item.kind == shelf.kind }
+    val shown = onShelf.filter { e ->
+        when (vm.libraryFilter) {
+            LibraryFilter.READING -> e.started && !e.finished
+            LibraryFilter.UNREAD -> !e.started
+            LibraryFilter.ALL -> true
+            LibraryFilter.DONE -> e.finished
+        }
+    }.sortedByDescending { data.progress[it.item.key]?.last?.at ?: it.item.added }
+    val resume = onShelf.filter { it.started && !it.finished }
+        .mapNotNull { e -> data.progress[e.item.key]?.last?.let { e to it } }
+        .maxByOrNull { it.second.at }
+        ?.takeIf { vm.libraryFilter == LibraryFilter.READING || vm.libraryFilter == LibraryFilter.ALL }
+    val side = vm.sideSeries
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LibraryFilter.entries.forEach { f ->
-                    FilterChip(filter == f, { filter = f }, { Text(f.label, maxLines = 1, softWrap = false) })
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(CoverMin),
+        state = rememberLazyGridState(),
+        contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        full("title") {
+            ScreenTitle("Bibliothèque") {
+                if (vm.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
+                else IconButton(onClick = { vm.refreshLibrary() }, enabled = online) { Icon(Icons.Default.Refresh, "Chercher les nouveaux chapitres") }
+                IconButton(onClick = { pickBook.launch(arrayOf("application/epub+zip", "application/octet-stream")) }) {
+                    Icon(Icons.Default.Add, "Ajouter un livre (EPUB)")
                 }
             }
-            if (vm.refreshing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            else IconButton(onClick = { vm.refreshLibrary() }, enabled = online) { Icon(Icons.Default.Refresh, "Chercher les nouveaux chapitres") }
         }
-        if (items.isEmpty()) {
-            Empty(
-                if (data.library.isEmpty()) "Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\nPour un livre, ouvre un fichier EPUB avec Grimoire ou touche +."
-                else "Rien dans « ${filter.label} ».",
-            )
-            return
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(110.dp),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(items, key = { it.first.key }) { (item, unread) ->
-                val progress = data.progress[item.key]
-                val last = progress?.last
-                if (item.source == Books.SOURCE) {
-                    val read = Books.READ in progress?.read.orEmpty()
-                    val state = when {
-                        read -> "Lu"
-                        last != null -> "${Books.percent(last)} %"
-                        else -> "Pas commencé"
+        full("shelves") {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Shelf.entries.forEachIndexed { i, s ->
+                    val n = entries.count { it.item.kind == s.kind }
+                    SegmentedButton(
+                        selected = shelf == s, onClick = { vm.shelf = s },
+                        shape = SegmentedButtonDefaults.itemShape(i, Shelf.entries.size), icon = {},
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(s.label, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                            Text("$n", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    SeriesCell(
-                        title = item.title, cover = item.cover ?: vm.app.books.localCover(item.slug), source = item.source,
-                        subtitle = if (item.slug in books) state else "$state · fichier absent",
-                        onClick = { vm.open(Screen.Book(item.slug)) },
-                    )
-                } else {
-                    val offline = done.any { it.startsWith(seriesKey(item.source, item.slug.replace('/', '_')) + ":") }
-                    SeriesCell(
-                        title = item.title, cover = item.cover, source = item.source,
-                        badge = unread.takeIf { it > 0 }?.toString(),
-                        subtitle = last?.chapterName ?: if (unread == 0 && progress?.read.orEmpty().isNotEmpty()) "Tout lu" else "Pas commencé",
-                        enabled = online || offline,
-                        onClick = { vm.open(Screen.Series(item.source, item.slug, item.title, item.cover)) },
-                    )
                 }
+            }
+        }
+        full("filters") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LibraryFilter.entries.forEach { f ->
+                    FilterChip(vm.libraryFilter == f, { vm.libraryFilter = f }, { Text(f.label, maxLines = 1, softWrap = false) })
+                }
+            }
+        }
+        if (resume != null) full("resume") { ResumeCard(vm, resume.first.item, resume.second) }
+        if (shown.isEmpty()) {
+            full("empty") {
+                Empty(
+                    when {
+                        data.library.isEmpty() -> "Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\nPour un livre, ouvre un fichier EPUB avec Grimoire ou touche +."
+                        onShelf.isEmpty() -> "Rien dans « ${shelf.label} » pour l'instant."
+                        else -> "Rien dans « ${vm.libraryFilter.label} »."
+                    },
+                )
+            }
+        }
+        items(shown, key = { it.item.key }) { e ->
+            val item = e.item
+            val last = data.progress[item.key]?.last
+            if (item.source == Books.SOURCE) {
+                val state = when {
+                    e.finished -> "Lu"
+                    last != null -> "${Books.percent(last)} %"
+                    else -> "Pas commencé"
+                }
+                SeriesCell(
+                    title = item.title, cover = item.cover ?: vm.app.books.localCover(item.slug), source = item.source,
+                    subtitle = if (item.slug in books) state else "$state · fichier absent", progress = e.progress,
+                    onClick = { vm.open(Screen.Book(item.slug)) },
+                )
+            } else {
+                val offline = done.any { it.startsWith(seriesKey(item.source, item.slug.replace('/', '_')) + ":") }
+                SeriesCell(
+                    title = item.title, cover = item.cover, source = item.source,
+                    badge = e.unread.takeIf { it > 0 }?.toString(),
+                    subtitle = when {
+                        last != null -> last.chapterName + if (e.unread > 0) " · ${e.unread} non lus" else ""
+                        e.finished -> "Tout lu"
+                        else -> "Pas commencé"
+                    },
+                    progress = e.progress, enabled = online || offline,
+                    selected = side?.source == item.source && side.slug == item.slug,
+                    onClick = { vm.openSeries(Screen.Series(item.source, item.slug, item.title, item.cover)) },
+                )
             }
         }
     }
 }
+
+/** The last series or book being read, to go back to its page in one touch. */
+@Composable
+private fun ResumeCard(vm: MainViewModel, item: LibraryItem, last: app.grimoire.data.LastRead) {
+    val isBook = item.source == Books.SOURCE
+    val resume = {
+        if (isBook) vm.open(Screen.BookReader(item.slug)) else vm.open(Screen.Reader(item.source, item.slug, last.chapter))
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = resume),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Cover(item.cover ?: if (isBook) vm.app.books.localCover(item.slug) else null, item.source, Modifier.width(44.dp).aspectRatio(0.7f).clip(MaterialTheme.shapes.extraSmall))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("REPRENDRE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (isBook) item.title else "${item.title} · ${last.chapterName}",
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                val fraction = if (isBook) Books.percent(last) / 100f else if (last.pages > 0) (last.page + 1f) / last.pages else 0f
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinearProgressIndicator(progress = { fraction }, drawStopIndicator = {}, gapSize = 0.dp, modifier = Modifier.weight(1f).height(3.dp))
+                    Text(
+                        if (isBook) "${Books.percent(last)} %" else if (last.pages > 0) "page ${last.page + 1} / ${last.pages}" else "",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            FilledIconButton(onClick = resume) { Icon(Icons.Default.PlayArrow, "Reprendre la lecture") }
+        }
+    }
+}
+
+// ---------------- Découvrir ----------------
 
 @Composable
 private fun DiscoverTab(vm: MainViewModel, online: Boolean) {
@@ -228,99 +328,224 @@ private fun DiscoverTab(vm: MainViewModel, online: Boolean) {
         val l = vm.discover.listing
         if (online && enabled.isNotEmpty() && (l.items.isEmpty() || vm.discover.sources.isEmpty()) && !l.loading) vm.discover()
     }
+    // "Genres" is picked before its genre is.
+    var genresOpen by rememberSaveable { mutableStateOf(false) }
+    val tabs = Feed.entries.map { it.label } + "Genres"
+    val selected = if (vm.genre != null || genresOpen) Feed.entries.size else vm.feed.ordinal
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Feed.entries.forEach { f -> FilterChip(vm.feed == f && vm.genre == null, { vm.discover(feed = f, genre = null) }, { Text(f.label) }, enabled = online) }
-            GenreChip(vm, online)
+        ScreenTitle("Découvrir", Modifier.padding(start = Gutter, end = 8.dp)) { SourcePicker(vm, vm.discoverSource, online) { vm.discover(source = it) } }
+        ScrollableTabRow(selectedTabIndex = selected, edgePadding = Gutter, divider = {}) {
+            tabs.forEachIndexed { i, label ->
+                Tab(
+                    selected = i == selected, enabled = online,
+                    onClick = {
+                        if (i < Feed.entries.size) {
+                            genresOpen = false
+                            vm.discover(feed = Feed.entries[i], genre = null)
+                        } else {
+                            genresOpen = true
+                            vm.loadGenres()
+                        }
+                    },
+                    text = { Text(label, maxLines = 1) },
+                )
+            }
         }
-        SourceChips(vm, vm.discoverSource, online) { vm.discover(source = it) }
         when {
             enabled.isEmpty() -> NoSource(vm)
             !online -> Empty("Hors ligne : Découvrir a besoin d'internet.\nTa bibliothèque montre ce qui est téléchargé.")
-            else -> ListingGrid(vm, vm.discover, showSource = vm.discoverSource == null && enabled.size > 1, emptyText = "Rien pour l'instant.")
+            genresOpen && vm.genre == null -> GenrePicker(vm)
+            else -> {
+                if (vm.genre != null) {
+                    Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
+                        FilterChip(true, { vm.discover(genre = null); genresOpen = true }, { Text(vm.genre?.name.orEmpty()) }, trailingIcon = { Icon(Icons.Default.Close, "Autre genre", Modifier.size(18.dp)) })
+                    }
+                }
+                ListingGrid(
+                    vm, vm.discover, showSource = vm.discoverSource == null && enabled.size > 1,
+                    ranked = vm.genre == null && vm.feed == Feed.POPULAR,
+                    emptyText = if (vm.feed == Feed.ADDED && vm.genre == null) "Les sources actives ne disent pas leurs ajouts récents." else "Rien pour l'instant.",
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GenrePicker(vm: MainViewModel) {
+    val all = vm.genresInScope()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Gutter)) {
+        when {
+            all.isEmpty() && vm.loadingGenres -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            all.isEmpty() -> Empty("Aucun genre pour ces sources.")
+            else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                all.forEach { g -> FilterChip(false, { vm.discover(genre = g) }, { Text(g.name) }) }
+            }
+        }
+    }
+}
+
+/** "Toutes les sources" or one of them, in a menu; hidden with a single source. */
+@Composable
+private fun SourcePicker(vm: MainViewModel, selected: String?, online: Boolean, onPick: (String?) -> Unit) {
+    val data by vm.data.collectAsState()
+    val enabled = data.readable
+    if (enabled.size < 2) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected != null, { open = true },
+            { Text(enabled.firstOrNull { it.id == selected }?.name ?: "Toutes les sources", maxLines = 1) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) }, enabled = online,
+        )
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text("Toutes les sources") }, { open = false; onPick(null) })
+            enabled.forEach { s -> DropdownMenuItem({ Text(s.name) }, { open = false; onPick(s.id) }) }
+        }
+    }
+}
+
+// ---------------- Recherche ----------------
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchTab(vm: MainViewModel, online: Boolean) {
     val data by vm.data.collectAsState()
     val enabled = data.readable
     var text by rememberSaveable { mutableStateOf(vm.query) }
-    val scopeName = vm.searchSource?.let { id -> enabled.firstOrNull { it.id == id }?.name }
-    Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            text, { text = it },
-            placeholder = { Text(if (scopeName != null) "Rechercher dans $scopeName" else "Rechercher dans toutes les sources") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = {
-                if (text.isNotEmpty()) IconButton(onClick = { text = ""; vm.search("") }) { Icon(Icons.Default.Close, "Effacer") }
-            },
-            singleLine = true, enabled = online,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.search(text) }),
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-        )
-        SourceChips(vm, vm.searchSource, online) { vm.search(text, it) }
-        // Enabled web searches: the same search, opened in the phone's browser.
-        if (data.webSearches.isNotEmpty() && text.isNotBlank()) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(data.webSearches.size) { i ->
-                    val w = data.webSearches[i]
-                    AssistChip(
-                        onClick = { vm.searchWeb(w, text) }, enabled = online,
-                        label = { Text(w.name, maxLines = 1) },
-                        leadingIcon = { Icon(Icons.Default.Public, null, Modifier.size(18.dp)) },
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(online, enabled.map { it.id }) { vm.loadFilters() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Wide enough: the filters stay on the left; otherwise they open from the bottom.
+        val panel = maxWidth >= 720.dp
+        Row(Modifier.fillMaxSize()) {
+            if (panel) {
+                Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(Gutter)) {
+                    Filters(vm, text, online)
+                }
+                VerticalDivider()
+            }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Row(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val scopeName = vm.searchSource?.let { id -> enabled.firstOrNull { it.id == id }?.name }
+                    OutlinedTextField(
+                        text, { text = it },
+                        placeholder = { Text(if (scopeName != null) "Rechercher dans $scopeName" else "Titre, auteur…", maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = {
+                            if (text.isNotEmpty()) IconButton(onClick = { text = ""; vm.search("") }) { Icon(Icons.Default.Close, "Effacer") }
+                        },
+                        singleLine = true, enabled = online,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { vm.search(text) }),
+                        modifier = Modifier.weight(1f),
                     )
+                    if (!panel) {
+                        val n = vm.filters.count
+                        FilledTonalButton(onClick = { sheet = true }, enabled = online, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Icon(Icons.Default.FilterList, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (n > 0) "Filtres · $n" else "Filtres", maxLines = 1)
+                        }
+                    }
+                }
+                when {
+                    enabled.isEmpty() -> NoSource(vm)
+                    !online -> Empty("Hors ligne : la recherche a besoin d'internet.")
+                    !vm.searching -> Empty("Tape un titre puis lance la recherche, ou choisis des filtres.")
+                    else -> ListingGrid(vm, vm.search, showSource = vm.searchSource == null && enabled.size > 1, emptyText = "Aucun résultat.")
                 }
             }
         }
-        when {
-            enabled.isEmpty() -> NoSource(vm)
-            !online -> Empty("Hors ligne : la recherche a besoin d'internet.")
-            vm.query.isBlank() -> Empty("Tape un titre puis lance la recherche.")
-            else -> ListingGrid(vm, vm.search, showSource = vm.searchSource == null && enabled.size > 1, emptyText = "Aucun résultat pour « ${vm.query} ».")
-        }
-    }
-}
-
-/** The series of one genre (Action, Romance, Manhwa…), for sources whose site lists them so. */
-@Composable
-private fun GenreChip(vm: MainViewModel, online: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        FilterChip(
-            vm.genre != null, { vm.loadGenres(); open = true }, { Text(vm.genre?.name ?: "Genres", maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) }, enabled = online,
-        )
-        DropdownMenu(open, { open = false }) {
-            val all = vm.genresInScope()
-            if (all.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text(if (vm.loadingGenres) "Chargement des genres…" else "Aucun genre pour ces sources") },
-                    onClick = {}, enabled = false,
-                )
-            }
-            all.forEach { g ->
-                DropdownMenuItem(
-                    text = { Text(g.name, fontWeight = if (vm.genre?.id == g.id) FontWeight.SemiBold else null) },
-                    onClick = { open = false; vm.discover(genre = g) },
-                )
+        if (sheet && !panel) {
+            ModalBottomSheet(onDismissRequest = { sheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).navigationBarsPadding()) {
+                    Filters(vm, text, online)
+                    Button(onClick = { sheet = false }, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).height(48.dp)) { Text("Voir les résultats") }
+                }
             }
         }
     }
 }
 
-/** "Toutes" then one chip per enabled source; hidden with a single source. */
+/**
+ * Recherche › Filtres: the sources (web searches open the same search in the browser), then what
+ * the sites' search can filter on. Each change runs the search again.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SourceChips(vm: MainViewModel, selected: String?, online: Boolean, onPick: (String?) -> Unit) {
+private fun Filters(vm: MainViewModel, text: String, online: Boolean) {
     val data by vm.data.collectAsState()
     val enabled = data.readable
-    if (enabled.size < 2) return
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { FilterChip(selected == null, { onPick(null) }, { Text("Toutes les sources") }, enabled = online) }
-        items(enabled, key = { it.id }) { s -> FilterChip(selected == s.id, { onPick(s.id) }, { Text(s.name) }, enabled = online) }
+    val f = vm.filters
+    fun apply(next: SearchFilters) = vm.search(text, filters = next)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Filtres", style = MaterialTheme.typography.titleLarge, fontFamily = TitleFont, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (f.active) TextButton(onClick = { apply(SearchFilters()) }) { Text("Réinitialiser") }
     }
+    if (enabled.size > 1 || data.webSearches.isNotEmpty()) {
+        FilterSection("Sources") {
+            if (enabled.size > 1) {
+                FilterChip(vm.searchSource == null, { vm.search(text, null) }, { Text("Toutes") }, enabled = online)
+                enabled.forEach { s -> FilterChip(vm.searchSource == s.id, { vm.search(text, s.id) }, { Text(s.name) }, enabled = online) }
+            }
+            data.webSearches.forEach { w ->
+                AssistChip(
+                    onClick = { vm.searchWeb(w, text) }, enabled = online && text.isNotBlank(),
+                    label = { Text(w.name, maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.Public, null, Modifier.size(18.dp)) },
+                )
+            }
+        }
+        if (data.webSearches.isNotEmpty()) {
+            Text("Les recherches web ouvrent le texte tapé dans le navigateur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val spec: FilterSpec = vm.filtersInScope()
+    if (spec.types.isEmpty() && spec.sorts.isEmpty() && spec.genres.isEmpty() && spec.statuses.isEmpty() && !spec.chapters) {
+        Text(
+            if (vm.loadingFilters) "Chargement des filtres…" else "Ces sources n'ont pas de filtres.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp),
+        )
+        return
+    }
+    if (spec.types.isNotEmpty()) FilterSection("Type") {
+        FilterChip(f.types.isEmpty(), { apply(f.copy(types = emptySet())) }, { Text("Tout") }, enabled = online)
+        spec.types.forEach { o -> MultiChip(o, o.id in f.types, online) { apply(f.copy(types = f.types.toggle(o.id))) } }
+    }
+    if (spec.sorts.isNotEmpty()) FilterSection("Trier par") {
+        spec.sorts.forEach { o -> MultiChip(o, f.sort == o.id, online) { apply(f.copy(sort = if (f.sort == o.id) null else o.id)) } }
+    }
+    if (spec.genres.isNotEmpty()) FilterSection("Genres · au moins un") {
+        spec.genres.forEach { g -> MultiChip(FilterOption(g, g), g in f.genres, online) { apply(f.copy(genres = f.genres.toggle(g))) } }
+    }
+    if (spec.statuses.isNotEmpty()) FilterSection("Statut") {
+        FilterChip(f.status == null, { apply(f.copy(status = null)) }, { Text("Tous") }, enabled = online)
+        spec.statuses.forEach { o -> MultiChip(o, f.status == o.id, online) { apply(f.copy(status = if (f.status == o.id) null else o.id)) } }
+    }
+    if (spec.chapters) FilterSection("Chapitres") {
+        FilterChip(f.chapters == null, { apply(f.copy(chapters = null)) }, { Text("Tous") }, enabled = online)
+        ChapterRange.entries.forEach { r ->
+            FilterChip(f.chapters == r, { apply(f.copy(chapters = if (f.chapters == r) null else r)) }, { Text(r.label) }, enabled = online)
+        }
+    }
+}
+
+private fun Set<String>.toggle(v: String) = if (v in this) this - v else this + v
+
+@Composable
+private fun MultiChip(o: FilterOption, on: Boolean, online: Boolean, onClick: () -> Unit) =
+    FilterChip(on, onClick, { Text(o.label, maxLines = 1) }, enabled = online)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSection(title: String, chips: @Composable () -> Unit) {
+    Text(
+        title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
 }
 
 @Composable
@@ -333,7 +558,7 @@ private fun NoSource(vm: MainViewModel) {
 
 /** Infinite grid of a [Lister]; a failing source shows its error under the rest, with a retry. */
 @Composable
-private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, emptyText: String) {
+private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, emptyText: String, ranked: Boolean = false) {
     val data by vm.data.collectAsState()
     val listing = lister.listing
     val grid = rememberLazyGridState()
@@ -341,19 +566,22 @@ private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, 
         derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= grid.layoutInfo.totalItemsCount - 6 } ?: false }
     }
     LaunchedEffect(nearEnd, listing.items.size) { if (nearEnd) lister.more() }
+    val side = vm.sideSeries
     LazyVerticalGrid(
         state = grid,
-        columns = GridCells.Adaptive(110.dp),
-        contentPadding = PaddingValues(12.dp),
+        columns = GridCells.Adaptive(CoverMin),
+        contentPadding = PaddingValues(Gutter),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(listing.items, key = { it.key }) { f ->
+        itemsIndexed(listing.items, key = { _, it -> it.key }) { i, f ->
             SeriesCell(
                 f.series.title, f.series.cover, f.source,
+                badge = if (ranked) "${i + 1}" else null,
                 subtitle = if (showSource) data.sources.firstOrNull { it.id == f.source }?.name else null,
-                onClick = { vm.open(Screen.Series(f.source, f.series.slug, f.series.title, f.series.cover)) },
+                selected = side?.source == f.source && side.slug == f.series.slug,
+                onClick = { vm.openSeries(Screen.Series(f.source, f.series.slug, f.series.title, f.series.cover)) },
             )
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -365,7 +593,7 @@ private fun ListingGrid(vm: MainViewModel, lister: Lister, showSource: Boolean, 
                 when {
                     listing.loading -> CircularProgressIndicator()
                     listing.errors.isNotEmpty() -> TextButton(onClick = { lister.retry() }) { Text("Réessayer") }
-                    listing.items.isEmpty() && !lister.hasNext -> Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listing.items.isEmpty() && !lister.hasNext -> Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
             }
         }

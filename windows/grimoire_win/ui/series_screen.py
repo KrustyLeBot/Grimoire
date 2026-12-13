@@ -5,13 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-                               QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QDesktopServices, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QScrollArea, QVBoxLayout, QWidget)
 
 from ..core.model import ChapterInfo, series_key
 from . import icons, theme
 from . import widgets as w
+
+
+QWIDGETSIZE_MAX = (1 << 24) - 1
+CHAPTER_FILTERS = (("all", "Tous"), ("unread", "Non lus"), ("downloaded", "Téléchargés"))
+WIDE = 820  # from this width, the details stay on the left and the chapters fill the right
 
 
 def relative_day(at_ms: int) -> str:
@@ -40,7 +45,15 @@ class SeriesScreen(QWidget):
         self.bar.add(w.tool("more", "Plus", self._menu))
         root.addWidget(self.bar)
 
-        header = QHBoxLayout()
+        # Narrow: cover beside the details, chapters below. Wide: cover and details in a column
+        # on the left, chapters on the right (each scrolls on its own).
+        self.body = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self.body.setSpacing(12)
+        self.left = QWidget()
+        left_layout = QVBoxLayout(self.left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.header = header
         self.cover = QLabel()
         self.cover.setFixedSize(150, 214)
         self.cover.setStyleSheet(f"background: {theme.scheme().surface_highest}; border-radius: 12px;")
@@ -59,7 +72,21 @@ class SeriesScreen(QWidget):
         self.read_button = w.button("Lire", "primary", self._read_next)
         info.addWidget(self.read_button, 0, Qt.AlignmentFlag.AlignLeft)
         header.addLayout(info, 1)
-        root.addLayout(header)
+        left_layout.addLayout(header)
+        left_layout.addStretch(1)  # wide: the details stay together at the top of the column
+        self.left_scroll = QScrollArea()  # a long description scrolls rather than stretching the window
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.left_scroll.setWidget(self.left)
+        self.body.addWidget(self.left_scroll)
+        self.divider = QFrame()
+        self.divider.setFrameShape(QFrame.Shape.VLine)
+        self.divider.setObjectName("divider")
+        self.divider.hide()
+        self.body.addWidget(self.divider)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
 
         # Always in sight above the list: how many chapters, and the newest one, with a jump to
         # either end of the reading (the list opens on the chapter in progress).
@@ -70,14 +97,27 @@ class SeriesScreen(QWidget):
         self.to_latest = w.button("Dernier chapitre", "outlined", lambda: self.list.scrollToTop())
         count_row.addWidget(self.to_current)
         count_row.addWidget(self.to_latest)
-        root.addLayout(count_row)
+        right.addLayout(count_row)
+        chips = QHBoxLayout()
+        self.chapter_filter = "all"
+        self.filter_group = QButtonGroup(self)
+        self.filter_chips = {}
+        for fid, text in CHAPTER_FILTERS:
+            c = w.chip(text)
+            c.setChecked(fid == self.chapter_filter)
+            c.clicked.connect(lambda _=False, x=fid: self._filter(x))
+            self.filter_group.addButton(c)
+            self.filter_chips[fid] = c
+            chips.addWidget(c)
+        chips.addStretch()
+        right.addLayout(chips)
         self._centered = False
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list.itemDoubleClicked.connect(self._open_item)
         self.list.itemSelectionChanged.connect(self._selection)
         self.list.setIconSize(QSize(18, 18))
-        root.addWidget(self.list, 1)
+        right.addWidget(self.list, 1)
 
         # What to do with the selection: names next to the icons, so the two "read" marks are clear.
         self.actions = w.Card()
@@ -92,7 +132,10 @@ class SeriesScreen(QWidget):
             row.addWidget(b)
         self.actions.body.addLayout(row)
         self.actions.hide()
-        root.addWidget(self.actions)
+        right.addWidget(self.actions)
+        self.body.addLayout(right, 1)
+        root.addLayout(self.body, 1)
+        self._wide = None
 
         self.ctrl.series_changed.connect(self._changed)
         self.app.data_changed.connect(self.render)
@@ -150,10 +193,16 @@ class SeriesScreen(QWidget):
         self.read_button.setEnabled(nxt is not None)
         if nxt:
             resume = p.last is not None and p.last.chapter == nxt.id
-            self.read_button.setText(f"{'Continuer' if resume else 'Lire' if not read else 'Lire la suite'} · {nxt.name}")
+            page = f" · p. {p.last.page + 1}" if resume and p.last.pages else ""
+            self.read_button.setText(f"{'Continuer' if resume else 'Lire' if not read else 'Lire la suite'} · {nxt.name}{page}")
         latest = max(d.chapters, key=lambda c: c.number, default=None)
-        self.count.setText(f"{len(d.chapters)} chapitres · {sum(1 for c in d.chapters if c.id in read)} lus"
+        n_read = sum(1 for c in d.chapters if c.id in read)
+        self.count.setText(f"{len(d.chapters)} chapitres · {n_read} lus"
                            + (f" · dernier : {latest.name}" if latest else ""))
+        downloaded = {c.id for c in d.chapters if self.app.downloads.is_done(self.source, self.slug, c.id)}
+        for fid, text in CHAPTER_FILTERS:
+            n = {"all": len(d.chapters), "unread": len(d.chapters) - n_read, "downloaded": len(downloaded)}[fid]
+            self.filter_chips[fid].setText(f"{text} · {n}")
         started = bool(read) or p.last is not None
         self.to_current.setVisible(started and nxt is not None)
         selected = {i.data(Qt.ItemDataRole.UserRole).id for i in self.list.selectedItems()}
@@ -161,12 +210,20 @@ class SeriesScreen(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         s = theme.scheme()
-        for c in d.chapters:
-            done = self.app.downloads.is_done(self.source, self.slug, c.id)
+        keep = {"all": lambda c: True, "unread": lambda c: c.id not in read,
+                "downloaded": lambda c: c.id in downloaded}[self.chapter_filter]
+        current = nxt.id if nxt is not None and started else None
+        for c in (c for c in d.chapters if keep(c)):
+            done = c.id in downloaded
             running = self.app.downloads.running.get(f"{self.source}:{self.slug.replace('/', '_')}:{c.id}")
             parts = [relative_day(c.date)]
             page = p.page_of.get(c.id)
-            if page is not None and c.id not in read:
+            if c.id == current:
+                pages = p.last.pages if p.last is not None and p.last.chapter == c.id else 0
+                at = page if page is not None else (p.last.page if pages else None)
+                parts.insert(0, "En cours" + (f" · page {at + 1} / {pages}" if at is not None and pages
+                                              else f" · page {at + 1}" if at is not None else ""))
+            elif page is not None and c.id not in read:
                 parts.append(f"page {page + 1}")
             if running is not None:
                 parts.append("en attente" if running < 0 else f"téléchargement {int(running * 100)} %")
@@ -174,13 +231,21 @@ class SeriesScreen(QWidget):
                 parts.append("téléchargé")
             text = c.name + ("   —   " + " · ".join(x for x in parts if x) if any(parts) else "")
             item = QListWidgetItem(text)
-            item.setSizeHint(QSize(0, 34))
+            item.setSizeHint(QSize(0, 40 if c.id == current else 34))
             item.setData(Qt.ItemDataRole.UserRole, c)
             icon = "check" if c.id in read else "download_done" if done else None
             if icon:
                 item.setIcon(icons.icon(icon, s.outline if c.id in read else s.primary, 18))
             if c.id in read or c.locked:
                 item.setForeground(Qt.GlobalColor.gray)
+            else:  # unread: in bold, as the dot of the mobile app
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+            if c.id == current:
+                tint = QColor(s.primary_container)
+                tint.setAlpha(140)
+                item.setBackground(tint)
             if c.locked:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.list.addItem(item)
@@ -194,6 +259,42 @@ class SeriesScreen(QWidget):
             if started:  # once the list has its size (the screen is being opened)
                 QTimer.singleShot(0, lambda: self._scroll_to_current(center=True))
         self._selection()
+        if self._wide is not None:
+            self._fit()  # the description may have arrived
+
+    def _filter(self, f: str) -> None:
+        self.chapter_filter = f
+        self.list.clearSelection()
+        self.render()
+        self.list.scrollToTop()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self) -> None:
+        wide = self.width() >= WIDE
+        if wide != self._wide:
+            self._wide = wide
+            self.body.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+            self.header.setDirection(QBoxLayout.Direction.TopToBottom if wide else QBoxLayout.Direction.LeftToRight)
+            self.divider.setVisible(wide)
+            if wide:
+                self.cover.setFixedSize(200, 285)
+                self.header.setAlignment(self.cover, Qt.AlignmentFlag.AlignLeft)
+                self.left_scroll.setMinimumHeight(0)
+                self.left_scroll.setMaximumHeight(QWIDGETSIZE_MAX)
+            else:
+                self.cover.setFixedSize(150, 214)
+                self.header.setAlignment(self.cover, Qt.AlignmentFlag.AlignTop)
+                self.left_scroll.setMinimumWidth(0)
+                self.left_scroll.setMaximumWidth(QWIDGETSIZE_MAX)
+            if self.details and self.details.cover:
+                self._cover(self.details.cover)
+        if wide:
+            self.left_scroll.setFixedWidth(min(380, max(300, self.width() // 3)))
+        else:  # the details as tall as they need, up to half the height (then they scroll)
+            self.left_scroll.setFixedHeight(min(self.left.sizeHint().height(), max(230, self.height() // 2)))
 
     def _scroll_to_current(self, center: bool) -> None:
         try:

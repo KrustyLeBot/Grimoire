@@ -5,19 +5,27 @@ free after) are hidden unless asked for, and need a premium account logged in in
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime
-from urllib.parse import quote, unquote
+from urllib.parse import quote, quote_plus, unquote
 
 from bs4 import BeautifulSoup
 
 from ..core.model import ChapterInfo, Genre, Kind, SeriesDetails, SeriesPage, SeriesSummary, SourceConfig
 from . import nextjs
 from .http import Http, SourceError
-from .source import Images, OptionSpec, SourceType
+from .source import CHAPTER_RANGES, FilterOption, FilterSpec, Images, OptionSpec, SearchFilters, SourceType
 
 OPTION_PREMIUM = "show_premium"
 RSC = {"RSC": "1"}
+SORT_ADDED = "recent"
+SORTS = (FilterOption("latest_chapter", "Dernier chapitre"), FilterOption("popular", "Popularité"),
+         FilterOption(SORT_ADDED, "Ajouts récents"), FilterOption("most_chapters", "Plus de chapitres"), FilterOption("alpha", "A → Z"))
+"""The site's own sort orders (`sortBy`)."""
+STATUSES = (FilterOption("en cours", "En cours"), FilterOption("terminé", "Terminé"), FilterOption("en pause", "En pause"),
+            FilterOption("annulé", "Annulé"))
+"""`status`, as the site writes it."""
 
 
 class PoseidonScans:
@@ -52,14 +60,17 @@ class PoseidonScans:
             raise SourceError("Liste illisible : le site a peut-être changé")
         return SeriesPage(tuple(SeriesSummary(x.slug, x.title, self.cover(x.slug)) for x in found), False)
 
-    def search(self, query: str, page: int) -> SeriesPage:
-        params = []
-        if query.strip():
-            params.append("search=" + quote(query.strip()))
-        if page > 1:
-            params.append(f"page={page}")
-        url = f"{self.base}/series" + ("?" + "&".join(params) if params else "")
-        return parse_search(self.http.get(url), self.base)
+    def search(self, query: str, page: int, filters: SearchFilters | None = None) -> SeriesPage:
+        return parse_search(self.http.get(search_url(self.base, query, page, filters)), self.base)
+
+    def added(self, page: int) -> SeriesPage:
+        """/series sorted by the date a series was added: the site's own default order."""
+        return self.search("", page, SearchFilters(sort=SORT_ADDED))
+
+    def filters(self) -> FilterSpec:
+        genres, types = parse_filter_tags(self.http.get(f"{self.base}/series"))
+        return FilterSpec(types=tuple(FilterOption(t, type_label(t)) for t in types), sorts=SORTS, statuses=STATUSES,
+                          genres=tuple(genres), chapters=True)
 
     def genres(self) -> tuple[Genre, ...]:
         found = parse_genres(self.http.get(f"{self.base}/genres"))
@@ -118,6 +129,49 @@ TYPE = SourceType(
 
 
 # ---- parsing (pure, tested) ----
+
+def search_url(base: str, query: str, page: int, filters: SearchFilters | None = None) -> str:
+    """/series with the site's filters: search, tags (genres and types, comma-separated: series with any of
+    them), sortBy, status, minChapters/maxChapters, page."""
+    f = filters or SearchFilters()
+    params = []
+    if query.strip():
+        params.append("search=" + quote_plus(query.strip()))
+    tags = sorted(f.types) + sorted(f.genres)
+    if tags:
+        params.append("tags=" + quote_plus(",".join(tags)))
+    if f.sort:
+        params.append("sortBy=" + quote_plus(f.sort))
+    if f.status:
+        params.append("status=" + quote_plus(f.status))
+    if f.chapters:
+        _, _, low, high = next(r for r in CHAPTER_RANGES if r[0] == f.chapters)
+        params += [f"minChapters={low}", f"maxChapters={high if high is not None else 500}"]
+    if page > 1:
+        params.append(f"page={page}")
+    return f"{base}/series" + ("?" + "&".join(params) if params else "")
+
+
+def parse_filter_tags(html: str) -> tuple[list[str], list[str]]:
+    """The genres and types the /series filters offer: allTags and allTypes in the flight data (quotes escaped)."""
+    text = html.replace('\\"', '"')
+
+    def values(name):
+        m = re.search(r'"' + name + r'"\s*:\s*\[(.*?)]', text)
+        if not m:
+            return []
+        out = []
+        for v in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1)):
+            v = v.replace("\\u0026", "&")
+            if v.strip() and v not in out:
+                out.append(v)
+        return out
+    return values("allTags"), values("allTypes")
+
+
+def type_label(raw: str) -> str:
+    return {"MANGA": "Manga", "MANHWA": "Manhwa", "MANHUA": "Manhua"}.get(raw.upper(), raw.capitalize())
+
 
 def parse_popular(rsc: str) -> list[SeriesSummary] | None:
     found = nextjs.find_list(rsc, lambda o: "id" in o and "title" in o and "slug" in o)

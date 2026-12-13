@@ -20,13 +20,13 @@ the app and stored in a synced file. A new source type comes with an app update.
 
 | Feature | Behaviour |
 |---|---|
-| Navigation | Tabs Bibliothèque, Découvrir, Recherche. Paramètres (gear) holds Sources, Historique and the settings. |
+| Navigation | Bibliothèque, Découvrir, Recherche, Paramètres (Sources, Historique, settings). Bottom bar below 600 dp (Android) / 640 px (Windows), navigation rail above. From 840 dp / 1280 px, list + detail: a series opens in a pane beside the list (400 dp / 460 px) and the list marks it; narrower, the pane becomes a full screen. Portrait and landscape both, without restarting the activity (Android `configChanges`). |
 | Sources | Paramètres › Sources lists the added sources. "Ajouter une source" picks a type from the built-in catalog; each source has a name, a base URL (sites change domain), options, a WebView login when the site has accounts, and "Tester". Sources can be disabled or removed. The "Recherche web" type is a site to search on (address with `{q}`): enabled, it adds a chip in Recherche and a button on a book's page, both opening the default browser. |
-| Découvrir | Récents or Populaires across every enabled source (pages of each source interleaved) or one source picked with a chip. Covers in a grid, infinite scroll; a failing source shows its error without hiding the others. |
-| Search | Searches every enabled source at once, or the one picked; same grid. |
-| Series page | Cover, title, author/artist, status, genres, description, "Lire"/"Continuer", add/remove from library, chapter list. Chapters already read are dimmed. |
+| Découvrir | Populaires (default, ranked), Nouveaux chapitres, Ajouts récents or one genre across every enabled source (pages of each source interleaved) or one source picked with a chip. Covers in a grid, infinite scroll; a failing source shows its error without hiding the others. |
+| Search | Searches every enabled source at once, or the one picked; same grid. Filters from the source (`Source.filters()`: types, sorts, genres, statuses, chapter ranges) in a side panel (≥ 720 dp / 760 px) or a bottom sheet / toggled panel; the Filtres button shows how many are set. Filters without text list the catalogue of the sources that have filters. |
+| Series page | Cover, title, author/artist, status, genres, description, "Lire"/"Continuer · p. N", add/remove from library, chapter list filtered Tous / Non lus / Téléchargés (with counts). Chapters already read are dimmed, unread ones marked, the chapter in progress highlighted with "En cours · page x / y". Wide (≥ 600 dp / 820 px): details in a left column, chapters on the right. |
 | Read marks | A chapter is marked read automatically when its last page is reached. Manual: per chapter, "jusqu'ici", or the whole series (read / unread). |
-| Library | Series in the library, most recently read first, with the unread count and the last chapter read. Filters: En cours (default), Tout, Terminés. A series is added when reading starts; it can also be added or removed by hand. |
+| Library | Shelves Mangas / Webtoons / Livres (by kind, with counts; opens on the first that has something). Most recently read first, with the unread count, the last chapter read and a progress bar. Filters: En cours (default), Non lus (not started), Toutes, Terminées. A « Reprendre » card resumes the last item in progress. A series is added when reading starts; it can also be added or removed by hand. |
 | History | In Paramètres. Last chapters read, grouped by day; tap to resume at the saved page. |
 | Reader | Image chapters: "Défilement" (vertical, webtoons) or "Pages" (horizontal, manga, optional right-to-left). Pinch zoom, tap the middle for the menu (chapter, page slider, mode), next/previous chapter. Position saved per chapter. Text chapters: paragraphs with a font size setting. Default mode per series: guessed from the source (webtoon → défilement), changeable and remembered. |
 | Downloads | Per chapter, "à partir d'ici", or the whole series. Background job with a notification; Wi-Fi only option. Stored in the app's private storage, never synced. |
@@ -102,7 +102,11 @@ date by its users.
 - **Latest**: `GET /api/manga/lastchapters?limit=16&page=N` → `{"data":[{"title","slug"}]}`.
 - **Popular**: `GET /` with header `RSC: 1` → React Flight stream containing the list of
   `{id, title, slug}`.
-- **Search**: `GET /series?search=<q>&page=N` (HTML): `div.grid a.block.group` → link, `h2` title,
+- **Search**: `GET /series?search=<q>&page=N` (HTML), with filters `tags=<genres and types,
+  comma-separated, any of>`, `sortBy=latest_chapter|popular|recent|most_chapters|alpha`,
+  `status=en cours|terminé|en pause|annulé`, `minChapters` / `maxChapters` (0–500). The genre and
+  type lists come from `allTags` / `allTypes` in the page's flight data. Ajouts récents =
+  `sortBy=recent` with no text. `div.grid a.block.group` → link, `h2` title,
   `img[srcset]` cover; next page when `nav[aria-label=Pagination] a:contains(Suivant)` exists.
 - **Genres**: `GET /genres` (HTML): `a[href^=/genres/<id>]` with the name in `h3`. A genre's series:
   `GET /genres/<id>?page=N` (HTML, 24 a page): `ul a[href^=/serie/]` with the title in `h2`; next

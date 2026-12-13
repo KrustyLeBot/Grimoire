@@ -5,13 +5,13 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QStyle,
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLayout, QListView, QPushButton, QStyle,
                                QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from . import icons, theme
 
-CELL_W, COVER_H, TEXT_H = 150, 214, 22
+CELL_W, COVER_H, TEXT_H = 140, 200, 50
 
 
 @dataclass
@@ -24,6 +24,8 @@ class Cell:
     badge: str | None = None
     enabled: bool = True
     payload: object = None
+    progress: float | None = None  # reading progress, 0–1, as a thin bar under the text
+    selected: bool = False  # the series shown next to the grid
 
 
 class _Delegate(QStyledItemDelegate):
@@ -53,33 +55,47 @@ class _Delegate(QStyledItemDelegate):
             painter.drawImage(r, scaled, QRect(sx, sy, r.width() * 2, r.height() * 2))
         else:
             icons.icon("book", s.outline, 40).paint(painter, QRect(r.center().x() - 20, r.center().y() - 20, 40, 40))
-        gradient = QLinearGradient(r.x(), r.y() + r.height() * 0.5, r.x(), r.bottom())
-        gradient.setColorAt(0, QColor(0, 0, 0, 0))
-        gradient.setColorAt(1, QColor(0, 0, 0, 200))
-        painter.fillRect(r, QBrush(gradient))
         if option.state & QStyle.StateFlag.State_MouseOver and cell.enabled:
             painter.fillRect(r, QColor(255, 255, 255, 28))
-        painter.setPen(QColor("#FFFFFF"))
         font = QFont(painter.font())
-        font.setBold(True)
-        painter.setFont(font)
-        painter.drawText(r.adjusted(8, 0, -8, -8), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap,
-                         cell.title)
         if cell.badge:
-            badge = QRect(r.right() - 34, r.y() + 6, 28, 20)
+            font.setBold(True)
+            painter.setFont(font)
+            bw = max(28, painter.fontMetrics().horizontalAdvance(cell.badge) + 12)
+            badge = QRect(r.right() - bw - 6, r.y() + 6, bw, 20)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(s.primary))
             painter.drawRoundedRect(badge, 6, 6)
             painter.setPen(QColor(s.on_primary))
             painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, cell.badge)
         painter.setClipping(False)
+        if cell.selected:
+            painter.setPen(QPen(QColor(s.primary), 3))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(QRectF(r).adjusted(-2, -2, 2, 2), 13, 13)
+        # Title, subtitle and progress under the cover (readable on any cover).
+        y = r.bottom() + 5
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(s.on_surface))
+        title = painter.fontMetrics().elidedText(cell.title, Qt.TextElideMode.ElideRight, CELL_W - 4)
+        painter.drawText(QRect(r.x() + 2, y, CELL_W - 4, 18), Qt.AlignmentFlag.AlignLeft, title)
+        y += 19
         if cell.subtitle:
             font.setBold(False)
             font.setPointSizeF(font.pointSizeF() * 0.9)
             painter.setFont(font)
             painter.setPen(QColor(s.on_surface_variant))
             text = painter.fontMetrics().elidedText(cell.subtitle, Qt.TextElideMode.ElideRight, CELL_W - 4)
-            painter.drawText(QRect(r.x() + 2, r.bottom() + 4, CELL_W - 4, TEXT_H), Qt.AlignmentFlag.AlignLeft, text)
+            painter.drawText(QRect(r.x() + 2, y, CELL_W - 4, 16), Qt.AlignmentFlag.AlignLeft, text)
+            y += 18
+        if cell.progress is not None:
+            track = QRectF(r.x() + 2, y + 3, CELL_W - 4, 3)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(s.outline_variant))
+            painter.drawRoundedRect(track, 1.5, 1.5)
+            painter.setBrush(QColor(s.primary))
+            painter.drawRoundedRect(QRectF(track.x(), track.y(), track.width() * max(0.0, min(1.0, cell.progress)), 3), 1.5, 1.5)
         painter.restore()
 
 
@@ -249,10 +265,96 @@ class TopBar(QWidget):
         return widget
 
 
+class FlowLayout(QLayout):
+    """Lays its widgets out in rows, wrapping to the next row when one is full (chips of a filter)."""
+
+    def __init__(self, parent=None, spacing: int = 6):
+        super().__init__(parent)
+        self._items = []
+        self._spacing = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._layout(QRect(0, 0, width, 0), apply=False)
+
+    def setGeometry(self, rect) -> None:
+        super().setGeometry(rect)
+        self._layout(rect, apply=True)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _layout(self, rect, apply: bool) -> int:
+        x, y, line = rect.x(), rect.y(), 0
+        for item in self._items:
+            hint = item.sizeHint()
+            if x + hint.width() > rect.right() + 1 and line > 0:
+                x, y, line = rect.x(), y + line + self._spacing, 0
+            if apply:
+                item.setGeometry(QRect(x, y, hint.width(), hint.height()))
+            x += hint.width() + self._spacing
+            line = max(line, hint.height())
+        return y + line - rect.y()
+
+
+def nav_item(name: str, text: str, on_click: Callable) -> QToolButton:
+    """A destination of the navigation rail (or bar): icon above its name."""
+    b = QToolButton()
+    b.setObjectName("navItem")
+    b.setText(text)
+    b.setProperty("icon_name", name)
+    b.setIcon(icons.icon(name, theme.scheme().on_surface, 24))
+    b.setIconSize(QSize(24, 24))
+    b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+    b.setCheckable(True)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.clicked.connect(on_click)
+    return b
+
+
+def segment(text: str) -> QPushButton:
+    """One button of a segmented choice (the library's shelves)."""
+    b = QPushButton(text)
+    b.setObjectName("segment")
+    b.setCheckable(True)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    return b
+
+
+def display(text: str) -> QLabel:
+    """A screen's big serif title."""
+    return label(text, "display", wrap=False)
+
+
 def clear_layout(layout) -> None:
     while layout.count():
         item = layout.takeAt(0)
         if item.widget():
+            item.widget().hide()  # gone at once, even before it is deleted
             item.widget().deleteLater()
         elif item.layout():
             clear_layout(item.layout())

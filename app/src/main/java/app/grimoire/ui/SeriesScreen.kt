@@ -71,6 +71,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.graphics.Color
 import app.grimoire.MainViewModel
 import app.grimoire.Screen
 import app.grimoire.data.seriesKey
@@ -101,13 +112,23 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
     fun downloaded(c: ChapterInfo) = Downloads.key(s.source, s.slug, c.id) in done
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // Items above the chapters: header (with the loading state), the read button, the count.
-    val before = 3
+    // Items above the chapters: header (with the loading state) and the read button on a narrow
+    // screen, where they scroll with the list; then the count. Set by the layout.
+    val layout = remember { object { var before = 3 } }
     val started = read.isNotEmpty() || progress?.last != null
+    var chapterFilter by rememberSaveable(key) { mutableStateOf(ChapterFilter.ALL) }
+    fun shown(d: app.grimoire.source.SeriesDetails) = d.chapters.filter { c ->
+        when (chapterFilter) {
+            ChapterFilter.ALL -> true
+            ChapterFilter.UNREAD -> c.id !in read
+            ChapterFilter.OFFLINE -> downloaded(c)
+        }
+    }
     /** Brings the chapter to read in the middle of the screen. */
     suspend fun toCurrent(d: app.grimoire.source.SeriesDetails) {
+        val before = layout.before
         val next = vm.nextToRead(s.source, d) ?: return
-        val index = d.chapters.indexOfFirst { it.id == next.id }.takeIf { it >= 0 } ?: return
+        val index = shown(d).indexOfFirst { it.id == next.id }.takeIf { it >= 0 } ?: return
         list.scrollToItem(before + index)
         val info = list.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.index == before + index } ?: return
@@ -175,97 +196,160 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Column {
-                    Header(vm, s, details)
-                    view?.error?.let { e -> SuiteBanner(e, tone = Tone.Error, title = "Mise à jour impossible") }
-                    if (view?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+            // Wide (a phone on its side, a Fold opened): the series on the left, its chapters on the right.
+            val wide = maxWidth >= 600.dp
+            val roomy = maxWidth >= 840.dp
+            layout.before = if (wide) 1 else 3
+            val next = details?.let { vm.nextToRead(s.source, it) }
+            @Composable
+            fun ReadButton(modifier: Modifier) {
+                if (details == null || next == null) return
+                val resume = progress?.last?.chapter == next.id
+                val page = progress?.pages?.get(next.id)?.takeIf { next.id !in read }
+                Button(
+                    onClick = { vm.read(s.source, details, next) },
+                    enabled = online || downloaded(next),
+                    modifier = modifier.height(52.dp),
+                ) {
+                    Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        (if (resume) "Continuer · " else if (read.isEmpty()) "Lire · " else "Lire la suite · ") + next.name +
+                            (page?.let { " · p. ${it + 1}" } ?: ""),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            if (details != null) {
-                val next = vm.nextToRead(s.source, details)
-                item {
-                    if (next != null) {
-                        val resume = progress?.last?.chapter == next.id
-                        Button(
-                            onClick = { vm.read(s.source, details, next) },
-                            enabled = online || downloaded(next),
-                            modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
-                        ) { Text(if (resume) "Continuer · ${next.name}" else if (read.isEmpty()) "Lire · ${next.name}" else "Lire la suite · ${next.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                }
-                // Stays at the top while the chapters scroll: how many, the newest, and a jump to
-                // either the newest or the chapter in progress.
-                stickyHeader(key = "count") {
-                    val latest = details.chapters.maxByOrNull { it.number }
-                    Row(
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(
-                                "${details.chapters.size} chapitres · ${details.chapters.count { it.id in read }} lus",
-                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                            )
-                            if (latest != null) {
-                                Text(
-                                    "Dernier : ${latest.name}", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+            val chapters: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+                if (details != null) {
+                    // Stays at the top while the chapters scroll: how many, the newest, a jump to
+                    // either the newest or the chapter in progress, and which chapters to show.
+                    stickyHeader(key = "count") {
+                        val latest = details.chapters.maxByOrNull { it.number }
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 4.dp, bottom = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                    val unread = details.chapters.count { !it.locked && it.id !in read }
+                                    Text(
+                                        "${details.chapters.size} chapitres · " + if (unread == 0) "tout lu" else "$unread non lus",
+                                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    if (latest != null) {
+                                        Text(
+                                            "Dernier : ${latest.name}", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (started) TextButton(onClick = { scope.launch { toCurrent(details) } }) { Text("En cours") }
+                                TextButton(onClick = { scope.launch { list.scrollToItem(layout.before - 1) } }) { Text("Dernier") }
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ChapterFilter.entries.forEach { f ->
+                                    FilterChip(chapterFilter == f, { chapterFilter = f }, { Text(f.label, maxLines = 1) })
+                                }
                             }
                         }
-                        if (started) TextButton(onClick = { scope.launch { toCurrent(details) } }) { Text("En cours") }
-                        TextButton(onClick = { scope.launch { list.scrollToItem(before - 1) } }) { Text("Dernier") }
+                    }
+                    val current = next?.takeIf { started }?.id
+                    items(shown(details), key = { it.id }) { c ->
+                        val isRead = c.id in read
+                        val isDone = downloaded(c)
+                        val pct = running[Downloads.key(s.source, s.slug, c.id)]
+                        val available = !c.locked && (online || isDone)
+                        val isSelected = c.id in selected
+                        val isCurrent = c.id == current
+                        val last = progress?.last?.takeIf { it.chapter == c.id }
+                        val page = progress?.pages?.get(c.id)?.takeIf { !isRead }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    when {
+                                        isSelected -> MaterialTheme.colorScheme.secondaryContainer
+                                        isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                        else -> MaterialTheme.colorScheme.surface
+                                    },
+                                )
+                                .combinedClickable(
+                                    enabled = available || selected.isNotEmpty(),
+                                    onClick = {
+                                        if (selected.isNotEmpty()) selected = if (isSelected) selected - c.id else selected + c.id
+                                        else vm.read(s.source, details, c)
+                                    },
+                                    onLongClick = { selected = selected + c.id },
+                                )
+                                .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
+                                .alpha(if (!available) 0.38f else if (isRead) 0.55f else 1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Unread: a dot, so new chapters stand out.
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (!isRead && !isCurrent && !c.locked) MaterialTheme.colorScheme.primary else Color.Transparent))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, fontWeight = if (isRead) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(
+                                        if (isCurrent) "En cours" else c.date.takeIf { it > 0 }?.let { relativeDay(it) },
+                                        when {
+                                            last != null && last.pages > 0 && !isRead -> "page ${last.page + 1} / ${last.pages}"
+                                            page != null -> "page ${page + 1}"
+                                            else -> null
+                                        },
+                                        if (isDone && isRead) "téléchargé" else null,
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (isCurrent && last != null && last.pages > 0) {
+                                    LinearProgressIndicator(
+                                        progress = { (last.page + 1f) / last.pages }, drawStopIndicator = {}, gapSize = 0.dp,
+                                        modifier = Modifier.padding(top = 4.dp).fillMaxWidth(0.7f).height(3.dp),
+                                    )
+                                }
+                            }
+                            when {
+                                pct != null && pct <= 0f -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                pct != null -> CircularProgressIndicator(progress = { pct }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                isDone -> Icon(Icons.Default.DownloadDone, "Téléchargé", tint = MaterialTheme.colorScheme.primary)
+                                !c.locked && online && !isRead -> IconButton(onClick = { vm.download(s.source, s.slug, listOf(c)) }) { Icon(Icons.Default.Download, "Télécharger") }
+                            }
+                            if (isRead) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.Default.CheckCircle, "Lu", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                    if (shown(details).isEmpty()) item(key = "none") { Empty("Aucun chapitre « ${chapterFilter.label} ».") }
+                } else if (view?.loading != true) {
+                    item { Empty(if (online) "Fiche indisponible." else "Hors ligne : cette série n'a pas encore été ouverte.") }
+                }
+            }
+            if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(if (roomy) 340.dp else 280.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                        Header(vm, s, details, stacked = true)
+                        view?.error?.let { e -> SuiteBanner(e, tone = Tone.Error, title = "Mise à jour impossible") }
+                        if (view?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                        ReadButton(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    VerticalDivider()
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                        chapters()
                     }
                 }
-                items(details.chapters, key = { it.id }) { c ->
-                    val isRead = c.id in read
-                    val isDone = downloaded(c)
-                    val pct = running[Downloads.key(s.source, s.slug, c.id)]
-                    val available = !c.locked && (online || isDone)
-                    val isSelected = c.id in selected
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                            .combinedClickable(
-                                enabled = available || selected.isNotEmpty(),
-                                onClick = {
-                                    if (selected.isNotEmpty()) selected = if (isSelected) selected - c.id else selected + c.id
-                                    else vm.read(s.source, details, c)
-                                },
-                                onLongClick = { selected = selected + c.id },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .alpha(if (!available) 0.38f else if (isRead) 0.55f else 1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, fontWeight = if (isRead) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val page = progress?.pages?.get(c.id)
-                            Text(
-                                listOfNotNull(
-                                    c.date.takeIf { it > 0 }?.let { relativeDay(it) },
-                                    page?.takeIf { !isRead }?.let { "page ${it + 1}" },
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        when {
-                            pct != null && pct <= 0f -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                            pct != null -> CircularProgressIndicator(progress = { pct }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                            isDone -> Icon(Icons.Default.DownloadDone, "Téléchargé", tint = MaterialTheme.colorScheme.primary)
-                            !c.locked && online -> IconButton(onClick = { vm.download(s.source, s.slug, listOf(c)) }) { Icon(Icons.Default.Download, "Télécharger") }
-                        }
-                        if (isRead) {
-                            Spacer(Modifier.width(4.dp))
-                            Icon(Icons.Default.CheckCircle, "Lu", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item {
+                        Column {
+                            Header(vm, s, details)
+                            view?.error?.let { e -> SuiteBanner(e, tone = Tone.Error, title = "Mise à jour impossible") }
+                            if (view?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    item { ReadButton(Modifier.fillMaxWidth().padding(16.dp)) }
+                    chapters()
                 }
-            } else if (view?.loading != true) {
-                item { Empty(if (online) "Fiche indisponible." else "Hors ligne : cette série n'a pas encore été ouverte.") }
             }
         }
     }
@@ -278,18 +362,28 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
 }
 
 @Composable
-private fun Header(vm: MainViewModel, s: Screen.Series, details: app.grimoire.source.SeriesDetails?) {
+private fun Header(vm: MainViewModel, s: Screen.Series, details: app.grimoire.source.SeriesDetails?, stacked: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.padding(16.dp)) {
-        Cover(details?.cover ?: s.cover, s.source, Modifier.width(110.dp).height(157.dp).clip(MaterialTheme.shapes.medium))
-        Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(details?.title ?: s.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    @Composable
+    fun Info(modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(details?.title ?: s.title, style = MaterialTheme.typography.headlineSmall, fontFamily = TitleFont, fontWeight = FontWeight.Bold)
             listOfNotNull(details?.author, details?.artist?.takeIf { it != details?.author }).takeIf { it.isNotEmpty() }?.let {
                 Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             details?.status?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             val sourceName = vm.data.value.sources.firstOrNull { it.id == s.source }?.name
             if (sourceName != null) Text(sourceName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    if (stacked) {
+        // Narrow column next to the chapters: the cover above the title.
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Cover(details?.cover ?: s.cover, s.source, Modifier.width(150.dp).aspectRatio(0.7f).clip(MaterialTheme.shapes.medium))
+            Info(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.padding(16.dp)) {
+            Cover(details?.cover ?: s.cover, s.source, Modifier.width(110.dp).height(157.dp).clip(MaterialTheme.shapes.medium))
+            Info(Modifier.padding(start = 14.dp).weight(1f))
         }
     }
     if (details != null) {
@@ -303,6 +397,8 @@ private fun Header(vm: MainViewModel, s: Screen.Series, details: app.grimoire.so
         }
     }
 }
+
+private enum class ChapterFilter(val label: String) { ALL("Tous"), UNREAD("Non lus"), OFFLINE("Téléchargés") }
 
 @Composable
 private fun SelectionBar(count: Int, onClose: () -> Unit, onAll: () -> Unit) {

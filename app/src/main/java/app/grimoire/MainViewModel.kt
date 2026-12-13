@@ -25,6 +25,8 @@ import app.grimoire.source.Catalog
 import app.grimoire.source.Kind
 import app.grimoire.source.ChapterInfo
 import app.grimoire.source.Genre
+import app.grimoire.source.FilterSpec
+import app.grimoire.source.SearchFilters
 import app.grimoire.source.SeriesDetails
 import app.grimoire.source.SourceConfig
 import app.grimoire.source.SourceException
@@ -52,10 +54,15 @@ sealed interface Screen {
     data class BookReader(val id: String) : Screen
 }
 
-/** The "Lecture" section's tabs. */
-enum class Tab(val label: String) { LIBRARY("Bibliothèque"), DISCOVER("Découvrir"), SEARCH("Recherche") }
+/** The home screen's destinations: the bottom bar on a phone, the rail on a wide screen. */
+enum class Tab(val label: String) { LIBRARY("Bibliothèque"), DISCOVER("Découvrir"), SEARCH("Recherche"), SETTINGS("Paramètres") }
 
-enum class Feed(val label: String) { LATEST("Récents"), POPULAR("Populaires") }
+enum class Feed(val label: String) { POPULAR("Populaires"), LATEST("Nouveaux chapitres"), ADDED("Ajouts récents") }
+
+/** The library's shelves, by how a series is read. */
+enum class Shelf(val label: String, val kind: Kind) { MANGAS("Mangas", Kind.MANGA), WEBTOONS("Webtoons", Kind.WEBTOON), BOOKS("Livres", Kind.NOVEL) }
+
+enum class LibraryFilter(val label: String) { READING("En cours"), UNREAD("Non lus"), ALL("Toutes"), DONE("Terminées") }
 
 /** A series page: the details (from the cache first, then the site), and how its loading went. */
 data class SeriesView(val details: SeriesDetails? = null, val loading: Boolean = false, val error: String? = null)
@@ -83,6 +90,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun open(s: Screen) {
         stack = stack + s
     }
+
+    /**
+     * Set by the window: wide enough to show a series next to the home screen. A series picked
+     * there then replaces the one shown instead of piling up.
+     */
+    var listDetail = false
+
+    fun openSeries(s: Screen.Series) {
+        val shown = stack.size >= 2 && stack.last() is Screen.Series && stack[stack.size - 2] == Screen.Home
+        if (listDetail && shown) stack = stack.dropLast(1) + s else open(s)
+    }
+
+    /** The series shown next to the home screen, on a wide screen. */
+    val sideSeries: Screen.Series?
+        get() = (stack.lastOrNull() as? Screen.Series)?.takeIf { listDetail && stack.size == 2 && stack[0] == Screen.Home }
+
+    // ---- library view ----
+    /** Null: the first shelf that has something. */
+    var shelf by mutableStateOf<Shelf?>(null)
+    var libraryFilter by mutableStateOf(LibraryFilter.READING)
 
     fun back(): Boolean {
         if (stack.size == 1) return false
@@ -420,7 +447,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Enabled sources, or the one picked. */
     private fun sourcesFor(source: String?) = source?.let { listOf(it) } ?: app.sources.enabled().map { it.config.id }
 
-    var feed by mutableStateOf(Feed.LATEST)
+    var feed by mutableStateOf(Feed.POPULAR)
         private set
     /** Null: every enabled source. */
     var discoverSource by mutableStateOf<String?>(null)
@@ -439,6 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when {
             g != null -> src.genre(g.id, page)
             feed == Feed.LATEST -> src.latest(page)
+            feed == Feed.ADDED -> src.added(page)
             else -> src.popular(page)
         }
     }
@@ -478,12 +506,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var searchSource by mutableStateOf<String?>(null)
         private set
-    val search = Lister(viewModelScope, app.sources::get, ::describe) { src, page -> src.search(query, page) }
+    /** Recherche › Filtres: given to the sources whose site has them. */
+    var filters by mutableStateOf(SearchFilters())
+        private set
+    /** Source id → what its search can filter on (null: nothing), read once from the site. */
+    var filterSpecs by mutableStateOf<Map<String, FilterSpec?>>(emptyMap())
+        private set
+    var loadingFilters by mutableStateOf(false)
+        private set
+    val search = Lister(viewModelScope, app.sources::get, ::describe) { src, page ->
+        src.search(query, page, if (filterSpecs[src.config.id] != null) filters else SearchFilters())
+    }
 
-    fun search(query: String = this.query, source: String? = searchSource) {
+    /** A search runs on the text, the filters, or both. */
+    val searching get() = query.isNotBlank() || filters.active
+
+    fun search(query: String = this.query, source: String? = searchSource, filters: SearchFilters = this.filters) {
         this.query = query.trim()
         searchSource = source
-        if (this.query.isBlank()) search.clear() else search.reset(sourcesFor(source))
+        this.filters = filters
+        // Filters alone list a site's catalogue: only the sources that understand them.
+        val ids = sourcesFor(source).filter { this.query.isNotBlank() || filterSpecs[it] != null }
+        if (!searching) search.clear() else search.reset(ids)
+    }
+
+    /** The filters of the enabled sources not asked yet; a site that fails offers none. */
+    fun loadFilters() {
+        if (loadingFilters || !app.online.value) return
+        val missing = app.sources.enabled().filter { it.config.id !in filterSpecs }
+        if (missing.isEmpty()) return
+        loadingFilters = true
+        viewModelScope.launch {
+            missing.forEach { s ->
+                val spec = try {
+                    s.filters()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                filterSpecs = filterSpecs + (s.config.id to spec)
+            }
+            loadingFilters = false
+        }
+    }
+
+    /** The filters offered for the sources in scope (one picked, or all), merged. */
+    fun filtersInScope(): FilterSpec {
+        val specs = sourcesFor(searchSource).mapNotNull { filterSpecs[it] }
+        return FilterSpec(
+            types = specs.flatMap { it.types }.distinctBy { it.id },
+            sorts = specs.flatMap { it.sorts }.distinctBy { it.id },
+            statuses = specs.flatMap { it.statuses }.distinctBy { it.id },
+            genres = specs.flatMap { it.genres }.distinct(),
+            chapters = specs.any { it.chapters },
+        )
     }
 
     // ---- sources ----
@@ -499,7 +576,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         store.update(op = Ops.saveSource(config))
         // A new address or option: lists made with the old one are reloaded.
         discover.clear()
-        if (query.isNotBlank()) search()
+        filterSpecs = filterSpecs - config.id
+        if (searching) search()
     }
 
     fun removeSource(id: String) {

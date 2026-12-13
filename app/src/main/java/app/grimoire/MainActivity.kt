@@ -35,6 +35,9 @@ import app.grimoire.ui.Empty
 import app.grimoire.ui.GrimoireTheme
 import app.grimoire.ui.HistoryScreen
 import app.grimoire.ui.HomeScreen
+import app.grimoire.ui.HomeFrame
+import app.grimoire.ui.WindowWidth
+import app.grimoire.ui.windowWidth
 import app.grimoire.ui.LoginScreen
 import app.grimoire.ui.SeriesScreen
 import app.grimoire.ui.SettingsScreen
@@ -63,7 +66,16 @@ class MainActivity : ComponentActivity() {
                     kept.retainAll(keys.toSet())
                     kept += keys
                 }
-                saved.SaveableStateProvider(keys.last()) { Current() }
+                vm.listDetail = windowWidth() == WindowWidth.EXPANDED
+                val side = vm.sideSeries
+                if (side != null) {
+                    // Wide window: the series next to the home screen, each keeping its own state.
+                    saved.SaveableStateProvider(keys.first()) {
+                        HomeFrame(vm, side = { saved.SaveableStateProvider(keys.last()) { SeriesScreen(vm, side) } }) { HomeScreen(vm) }
+                    }
+                } else {
+                    saved.SaveableStateProvider(keys.last()) { Current() }
+                }
                 if (vm.pendingImport != null) MoveBookDialog(vm)
             }
         }
@@ -72,7 +84,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Current() {
         when (val s = vm.screen) {
-            Screen.Home -> HomeScreen(vm)
+            Screen.Home -> HomeFrame(vm, side = null) { HomeScreen(vm) }
             is Screen.Series -> SeriesScreen(vm, s)
             is Screen.Reader -> Reader(s)
             Screen.Sources -> SourcesScreen(vm)
