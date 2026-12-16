@@ -104,11 +104,24 @@ class AudioPlayer(QObject):
         if self._player is not None:
             self._player.pause()
 
+    def _loaded(self) -> bool:
+        from PySide6.QtMultimedia import QMediaPlayer
+        return self._player is not None and self._player.mediaStatus() in (
+            QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferingMedia, QMediaPlayer.MediaStatus.BufferedMedia,
+            QMediaPlayer.MediaStatus.EndOfMedia)
+
+    def _position(self) -> int:
+        """The player's position once the file is open; until then, where it was asked to go."""
+        return max(0, self.player.position()) if self._loaded() else self.state.position
+
     def seek(self, ms: int) -> None:
         if self._player is None:
             return
-        self.player.setPosition(max(0, min(ms, self._duration() or ms)))
-        self._set(position=self.player.position())
+        target = max(0, min(ms, self._duration() or ms))
+        self.player.setPosition(target)
+        if not self._loaded():
+            self._pending_start = target
+        self._set(position=target)
         self.save(persist=False)
 
     def back(self) -> None:
@@ -185,7 +198,7 @@ class AudioPlayer(QObject):
         if self.state.id is None or self._player is None:
             return
         before = self.state.position
-        self._set(position=self.player.position(), duration=self._duration(), playing=self.playing)
+        self._set(position=self._position(), duration=self._duration(), playing=self.playing)
         if not self.state.playing:
             return
         s = self.state
@@ -206,7 +219,7 @@ class AudioPlayer(QObject):
         """The position goes to the synced progress: in memory, and to the file when persist."""
         if self.state.id is None or self._player is None:
             return
-        position = max(0, self.player.position())
+        position = self._position()
         chapters = self._chapters()
         index = audio.chapter_at(chapters, position)
         title = (chapters[index].title if chapters else "") or f"Chapitre {index + 1}"
