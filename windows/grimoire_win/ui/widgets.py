@@ -26,6 +26,7 @@ class Cell:
     payload: object = None
     progress: float | None = None  # reading progress, 0–1, as a thin bar under the text
     selected: bool = False  # the series shown next to the grid
+    fresh: bool = False  # tagged « Nouveau » (in the library: not started yet)
 
 
 class _Delegate(QStyledItemDelegate):
@@ -58,6 +59,17 @@ class _Delegate(QStyledItemDelegate):
         if option.state & QStyle.StateFlag.State_MouseOver and cell.enabled:
             painter.fillRect(r, QColor(255, 255, 255, 28))
         font = QFont(painter.font())
+        if cell.fresh:
+            bold = QFont(font)
+            bold.setBold(True)
+            painter.setFont(bold)
+            tag = QRect(r.x() + 6, r.y() + 6, painter.fontMetrics().horizontalAdvance("Nouveau") + 14, 20)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(s.secondary_container))
+            painter.drawRoundedRect(tag, 6, 6)
+            painter.setPen(QColor(s.on_secondary_container))
+            painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, "Nouveau")
+            painter.setFont(font)
         if cell.badge:
             font.setBold(True)
             painter.setFont(font)

@@ -191,6 +191,12 @@ class LibraryTab(QWidget):
 
         self.filter = "reading"
         row, _ = _chips(FILTERS, self.filter, self._filter, self)
+        # Order: by last reading (not started last), or by title. Kept on this computer.
+        self.sort_title = w.chip("A–Z")
+        self.sort_title.setToolTip("Trier par titre")
+        self.sort_title.setChecked(self.app.config.library_sort_title)
+        self.sort_title.toggled.connect(self._sort)
+        row.insertWidget(row.count() - 1, self.sort_title)
         layout.addLayout(row)
 
         self.resume = w.Card()
@@ -250,6 +256,10 @@ class LibraryTab(QWidget):
         self.filter = f
         self.reload(keep_scroll=False)
 
+    def _sort(self, by_title: bool) -> None:
+        self.app.config.library_sort_title = by_title
+        self.reload(keep_scroll=False)
+
     def entries(self):
         """Each library item with its unread count, started / finished, and reading progress (0–1 or None)."""
         data = self.app.data
@@ -279,7 +289,12 @@ class LibraryTab(QWidget):
         entries = self.entries()
         keep = {"reading": lambda e: not e[3], "all": lambda e: True,
                 "done": lambda e: e[3]}[self.filter]
-        rows = sorted((e for e in entries if keep(e)), key=lambda e: -(e[5].last.at if e[5].last else e[0].added))
+        rows = [e for e in entries if keep(e)]
+        if self.sort_title.isChecked():
+            rows.sort(key=lambda e: e[0].title.casefold())
+        else:  # last reading first (or the last chapter marked read); never started at the end, newest added first
+            rows.sort(key=lambda e: (max(e[5].last.at if e[5].last else 0, max((t for _, t in e[5].read), default=0)),
+                                     e[0].added), reverse=True)
 
         reading = [e for e in entries if e[2] and not e[3] and e[5].last]  # the last thing read, whatever it is
         last = max(reading, key=lambda e: e[5].last.at, default=None) if self.filter in ("reading", "all") else None
@@ -311,12 +326,12 @@ class LibraryTab(QWidget):
                          else audio.duration(a.duration) if a and a.duration else "Pas commencé")
                 cells.append(w.Cell(item.key, item.title, item.cover or self.app.audio.local_cover(item.slug), item.source,
                                     state if item.slug in located else f"{state} · pas sur l'ordinateur", "🎧", payload=item,
-                                    progress=progress, selected=item.key == self._selected))
+                                    progress=progress, selected=item.key == self._selected, fresh=not started))
             elif item.source == books.SOURCE:
                 state = "Lu" if finished else f"{books.percent(p.last)} %" if p.last else "Pas commencé"
                 cells.append(w.Cell(item.key, item.title, item.cover or self.app.books.local_cover(item.slug), item.source,
                                     state if item.slug in present else f"{state} · fichier absent", payload=item,
-                                    progress=progress))
+                                    progress=progress, fresh=not started))
             else:
                 if p.last:
                     subtitle = p.last.chapter_name + (f" · {unread} non lus" if unread else "")
@@ -324,7 +339,7 @@ class LibraryTab(QWidget):
                     subtitle = "Tout lu" if finished else "Pas commencé"
                 cells.append(w.Cell(item.key, item.title, item.cover, item.source, subtitle,
                                     str(unread) if unread > 0 else None, payload=item, progress=progress,
-                                    selected=item.key == self._selected))
+                                    selected=item.key == self._selected, fresh=not started))
         self.grid.set_cells(cells, keep_scroll=keep_scroll)
         self.empty.setVisible(not cells)
         self.empty.setText("Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\n"

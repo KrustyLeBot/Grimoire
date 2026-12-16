@@ -36,6 +36,8 @@ class Config:
 
     geometry = property(lambda self: self._s.value("geometry"), lambda self, v: self._set("geometry", v))
     theme = property(lambda self: str(self._get("theme", "system")), lambda self, v: self._set("theme", v))
+    # The library listed by title (A–Z) rather than by last reading.
+    library_sort_title = property(lambda self: self._get("library_sort_title", False), lambda self, v: self._set("library_sort_title", v))
     # Pages mode right to left (Japanese manga).
     right_to_left = property(lambda self: self._get("rtl", False), lambda self, v: self._set("rtl", v))
     text_size = property(lambda self: self._get("text_size", 18), lambda self, v: self._set("text_size", int(v)))
