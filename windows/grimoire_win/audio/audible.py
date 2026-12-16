@@ -151,11 +151,16 @@ def book(o: dict) -> AudibleBook:
             series = f"{s['title']}, tome {s['sequence']}" if s.get("sequence") else s["title"]
     images = o.get("product_images") or {}
     return AudibleBook(
-        asin=o.get("asin", ""), title=o.get("title", ""), subtitle=o.get("subtitle") or None, authors=names("authors"),
+        asin=o.get("asin", ""), title=o.get("title", ""), subtitle=_text(o.get("subtitle")), authors=names("authors"),
         narrators=names("narrators"), minutes=int(o.get("runtime_length_min") or 0),
-        cover=next(iter(images.values()), None), description=plain(o.get("publisher_summary") or o.get("merchandising_summary") or "") or None,
+        cover=next(iter(images.values()), None), description=_text(plain(_text(o.get("publisher_summary")) or _text(o.get("merchandising_summary")) or "")),
         series=series, language=o.get("language") or None, temporary=_temporary(o), until=_until(o),
     )
+
+
+def _text(v) -> str | None:
+    """No text for a JSON null, or the "null" an older Android version could keep."""
+    return v.strip() if isinstance(v, str) and v.strip() and v.strip() != "null" else None
 
 
 def _temporary(o: dict) -> bool:

@@ -89,8 +89,8 @@ object Codec {
         narrators = strings(o.optJSONArray("narrators")),
         duration = o.optLong("duration"),
         chapters = objects(o.optJSONArray("chapters")).map { AudioChapter(it.optString("title"), it.optLong("start")) },
-        description = o.optString("description").ifBlank { null },
-        series = o.optString("series").ifBlank { null },
+        description = o.optString("description").takeIf { !o.isNull("description") && it.isNotBlank() && it != "null" },
+        series = o.optString("series").takeIf { !o.isNull("series") && it.isNotBlank() && it != "null" },
     )
 
     private fun strings(arr: JSONArray?): List<String> = List(arr?.length() ?: 0) { arr!!.getString(it) }

@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import shutil
+from dataclasses import replace
 
 from Cryptodome.Cipher import AES
 from Cryptodome.PublicKey import RSA
@@ -123,6 +124,11 @@ def test_bought_or_borrowed():
     bought = audible.book({"asin": "B3", "title": "Acheté", "is_ayce": False,
                            "customer_rights": {"is_consumable_indefinitely": True, "is_consumable_until": None}})
     assert not bought.temporary and bought.until is None
+    bare = audible.book({"asin": "B4", "title": "Sans résumé", "publisher_summary": None, "subtitle": None})
+    assert bare.description is None and bare.subtitle is None
+    assert audible.book(audible.encode(replace(bare, description="null"))).description is None
+    old = '{"items": [{"source": "audio", "slug": "a-1", "title": "T", "kind": "audiobook", "added": 1, "audio": {"description": "null"}}]}'
+    assert codec.decode_library(old)[0].audio.description is None
 
 
 def test_library_codec_keeps_audio():

@@ -105,7 +105,7 @@ def _decode_audio(o: dict | None) -> AudioInfo | None:
         asin=o.get("asin") or None, authors=tuple(o.get("authors") or ()), narrators=tuple(o.get("narrators") or ()),
         duration=int(o.get("duration") or 0),
         chapters=tuple(AudioChapter(c.get("title", ""), int(c.get("start") or 0)) for c in o.get("chapters") or ()),
-        description=o.get("description") or None, series=o.get("series") or None,
+        description=_text(o.get("description")), series=_text(o.get("series")),
     )
 
 
@@ -148,3 +148,8 @@ def decode_progress(text: str) -> tuple[tuple[str, SeriesProgress], ...]:
     return tuple(out)
 
 
+
+
+def _text(v) -> str | None:
+    """No text for a JSON null, or the "null" an older Android version could save."""
+    return v.strip() if isinstance(v, str) and v.strip() and v.strip() != "null" else None

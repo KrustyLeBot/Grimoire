@@ -226,6 +226,10 @@ class AudiobookScreen(QWidget):
         self._shown_chapter = None
         self.app.player.changed.connect(self._player_changed)
         self.render()
+        # No summary yet: Audible's catalogue gives one (by ASIN, else by title and author).
+        item = self.app.audio.item(book_id)
+        if item is not None and not (item.audio and item.audio.description):
+            describe(window, book_id, automatic=True)
 
     def _player_changed(self) -> None:
         s = self.app.player.state
