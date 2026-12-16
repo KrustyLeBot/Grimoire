@@ -90,6 +90,7 @@ fun BookScreen(vm: MainViewModel, id: String) {
             DropdownMenu(menu, { menu = false }) {
                 if (read) DropdownMenuItem({ Text("Marquer comme non lu") }, { menu = false; vm.markUnread(Books.SOURCE, id, listOf(Books.READ)) }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) })
                 else DropdownMenuItem({ Text("Marquer comme lu") }, { menu = false; vm.markRead(Books.SOURCE, id, listOf(Books.READ)) }, leadingIcon = { Icon(Icons.Default.Done, null) })
+                DropdownMenuItem({ Text("Réinitialiser la lecture") }, { menu = false; confirm = "reset" }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) })
                 DropdownMenuItem({ Text(if (item?.isbn != null) "Changer l'ISBN" else "Saisir l'ISBN") }, { menu = false; askIsbn = true }, leadingIcon = { Icon(Icons.Default.Search, null) })
                 if (hasFile) DropdownMenuItem({ Text("Supprimer le fichier") }, { menu = false; confirm = "file" }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
                 DropdownMenuItem({ Text("Retirer de la bibliothèque") }, { menu = false; confirm = "remove" }, leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) })
@@ -178,6 +179,10 @@ fun BookScreen(vm: MainViewModel, id: String) {
     if (askIsbn) IsbnDialog(vm, id, item?.isbn) { askIsbn = false }
 
     when (confirm) {
+        "reset" -> ConfirmDialog(
+            "Réinitialiser la lecture ?", "Le livre redevient non lu et la position de lecture est oubliée.",
+            "Réinitialiser", onConfirm = { vm.resetReading(Books.SOURCE, id) }, onDismiss = { confirm = null }, destructive = true,
+        )
         "file" -> ConfirmDialog(
             "Supprimer le fichier ?", "Il est supprimé du dossier Grimoire, donc de tous tes appareils. Le livre reste dans ta bibliothèque avec ta progression ; il faudra rouvrir l'EPUB pour le lire.",
             "Supprimer", onConfirm = { vm.deleteBookFile(id) }, onDismiss = { confirm = null }, destructive = true,
