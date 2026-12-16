@@ -127,6 +127,18 @@ class SettingsScreen(QWidget):
                                     "auteurs, résumé) viennent d'Open Library et de la BnF, d'après l'ISBN : un livre non reconnu se "
                                     "retrouve en saisissant son ISBN sur sa page.", "hint"))
 
+        card = self.section("Livres audio")
+        self.audio_folder = w.label(f"Dossier : {self.app.audio.folder}", wrap=False)
+        card.body.addWidget(self.audio_folder)
+        card.body.addWidget(w.label("Sur cet ordinateur seulement : les livres d'Audible y sont téléchargés, et Grimoire y cherche le "
+                                    "fichier d'un livre avant de te le demander. Les fichiers audio ne sont jamais synchronisés ; ta "
+                                    "progression l'est.", "hint"))
+        row = QHBoxLayout()
+        row.addWidget(w.button("Changer de dossier", "outlined", self._audio_folder))
+        row.addWidget(w.button("Audible", "outlined", self.window.show_audible))
+        row.addStretch()
+        card.body.addLayout(row)
+
         card = self.section("Synchronisation")
         card.body.addWidget(w.label("Par le client Proton Drive ou le serveur Synchrotron", wrap=False))
         card.body.addWidget(w.label("Sur l'ordinateur, le dossier Grimoire est celui du client Proton Drive, ou celui du serveur "
@@ -141,7 +153,7 @@ class SettingsScreen(QWidget):
 
         card = self.section("À propos")
         card.body.addWidget(w.label("Grimoire"))
-        card.body.addWidget(w.label("Lecture de mangas, webtoons et livres. Bibliothèque et lectures synchronisées avec le téléphone, "
+        card.body.addWidget(w.label("Lecture de mangas, webtoons, livres et livres audio (Audible). Bibliothèque et lectures synchronisées avec le téléphone, "
                                     "téléchargements hors ligne.", "hint"))
         card.body.addWidget(w.label("Fait partie de la suite Synchrotron · Griffonote · Ecoutify · Météorite.", "hint"))
         self.body.addStretch()
@@ -154,6 +166,14 @@ class SettingsScreen(QWidget):
         self.history_count.setText(f"{sum(1 for _, p in data.progress if p.last)} série(s) ou livre(s) commencé(s)")
         self.downloads_size.setText(f"Espace utilisé : {megabytes(self.app.downloads.size_bytes())}")
         self.books_size.setText(f"Fichiers EPUB : {megabytes(self.app.books.size_bytes())}")
+
+    def _audio_folder(self) -> None:
+        from pathlib import Path
+        from PySide6.QtWidgets import QFileDialog
+        chosen = QFileDialog.getExistingDirectory(self, "Dossier des livres audio", str(self.app.audio.folder))
+        if chosen:
+            self.app.audio.folder = Path(chosen)
+            self.audio_folder.setText(f"Dossier : {chosen}")
 
     def set_update_status(self, text: str) -> None:
         self.update_status.setText(text)

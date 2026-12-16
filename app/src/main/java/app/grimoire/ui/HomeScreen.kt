@@ -98,6 +98,12 @@ import app.grimoire.MainViewModel
 import app.grimoire.Screen
 import app.grimoire.Tab as HomeTab
 import app.grimoire.book.Books
+import app.grimoire.audio.AudioBooks
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import app.grimoire.data.LibraryItem
 import app.grimoire.data.seriesKey
 import app.grimoire.source.ChapterRange
@@ -121,14 +127,17 @@ fun HomeScreen(vm: MainViewModel) {
         if (vm.tab != HomeTab.SETTINGS) Banners(vm, online, storeError)
         // Each tab keeps its own state (scroll, text typed) while another one is shown.
         val tabs = rememberSaveableStateHolder()
-        tabs.SaveableStateProvider(vm.tab.name) {
-            when (vm.tab) {
-                HomeTab.LIBRARY -> LibraryTab(vm, online)
-                HomeTab.DISCOVER -> DiscoverTab(vm, online)
-                HomeTab.SEARCH -> SearchTab(vm, online)
-                HomeTab.SETTINGS -> SettingsScreen(vm, embedded = true)
+        Box(Modifier.weight(1f)) {
+            tabs.SaveableStateProvider(vm.tab.name) {
+                when (vm.tab) {
+                    HomeTab.LIBRARY -> LibraryTab(vm, online)
+                    HomeTab.DISCOVER -> DiscoverTab(vm, online)
+                    HomeTab.SEARCH -> SearchTab(vm, online)
+                    HomeTab.SETTINGS -> SettingsScreen(vm, embedded = true)
+                }
             }
         }
+        MiniPlayer(vm)
     }
 }
 
@@ -172,9 +181,15 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
     val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openBookFile) }
     // Reading the series map makes the counts follow refreshes.
     vm.series.size
+    val located by vm.app.audio.located.collectAsState()
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importAudio(it) } }
+    var addMenu by remember { mutableStateOf(false) }
     val entries = data.library.map { item ->
         val p = data.progress[item.key]
-        if (item.source == Books.SOURCE) {
+        if (item.source == AudioBooks.SOURCE) {
+            val read = AudioBooks.READ in p?.read.orEmpty()
+            Entry(item, if (read) 0 else 1, started = read || p?.last != null, finished = read, progress = if (read) 1f else p?.last?.let { audioPercent(it) / 100f })
+        } else if (item.source == Books.SOURCE) {
             val read = Books.READ in p?.read.orEmpty()
             Entry(item, if (read) 0 else 1, started = read || p?.last != null, finished = read, progress = if (read) 1f else p?.last?.let { Books.percent(it) / 100f })
         } else {
@@ -211,8 +226,22 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
             ScreenTitle("Bibliothèque") {
                 if (vm.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = { vm.refreshLibrary() }, enabled = online) { Icon(Icons.Default.Refresh, "Chercher les nouveaux chapitres") }
-                IconButton(onClick = { pickBook.launch(arrayOf("application/epub+zip", "application/octet-stream")) }) {
-                    Icon(Icons.Default.Add, "Ajouter un livre (EPUB)")
+                Box {
+                    IconButton(onClick = { addMenu = true }) { Icon(Icons.Default.Add, "Ajouter un livre") }
+                    DropdownMenu(addMenu, { addMenu = false }) {
+                        DropdownMenuItem(
+                            { Text("Livre (EPUB)") }, { addMenu = false; pickBook.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
+                            leadingIcon = { Icon(Icons.Default.MenuBook, null) },
+                        )
+                        DropdownMenuItem(
+                            { Text("Livre audio (fichier)") }, { addMenu = false; pickAudio.launch(AudioBooks.MIME_TYPES) },
+                            leadingIcon = { Icon(Icons.Default.Headphones, null) },
+                        )
+                        DropdownMenuItem(
+                            { Text("Depuis Audible") }, { addMenu = false; vm.open(Screen.Audible) },
+                            leadingIcon = { Icon(Icons.Default.CloudDownload, null) },
+                        )
+                    }
                 }
             }
         }
@@ -228,7 +257,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
             full("empty") {
                 Empty(
                     when {
-                        data.library.isEmpty() -> "Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\nPour un livre, ouvre un fichier EPUB avec Grimoire ou touche +."
+                        data.library.isEmpty() -> "Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\nPour un livre ou un livre audio, touche + (EPUB, fichier audio ou Audible)."
                         else -> "Rien dans « ${vm.libraryFilter.label} »."
                     },
                 )
@@ -237,7 +266,20 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
         items(shown, key = { it.item.key }) { e ->
             val item = e.item
             val last = data.progress[item.key]?.last
-            if (item.source == Books.SOURCE) {
+            if (item.source == AudioBooks.SOURCE) {
+                val state = when {
+                    e.finished -> "Écouté"
+                    last != null -> "${audioPercent(last)} %"
+                    else -> item.audio?.duration?.takeIf { it > 0 }?.let(AudioBooks::duration) ?: "Pas commencé"
+                }
+                SeriesCell(
+                    title = item.title, cover = item.cover ?: vm.app.audio.localCover(item.slug), source = item.source,
+                    badge = "\uD83C\uDFA7",
+                    subtitle = if (item.slug in located) state else "$state · pas sur l'appareil", progress = e.progress,
+                    selected = vm.isSide(item.source, item.slug),
+                    onClick = { vm.openDetail(Screen.Audiobook(item.slug)) },
+                )
+            } else if (item.source == Books.SOURCE) {
                 val state = when {
                     e.finished -> "Lu"
                     last != null -> "${Books.percent(last)} %"
@@ -271,7 +313,8 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
 /** The last series or book being read, to go back to its page in one touch. */
 @Composable
 private fun ResumeCard(vm: MainViewModel, item: LibraryItem, last: app.grimoire.data.LastRead) {
-    val isBook = item.source == Books.SOURCE
+    val isAudio = item.source == AudioBooks.SOURCE
+    val isBook = item.source == Books.SOURCE || isAudio
     // The last chapter read to its end: « Reprendre » goes on with the next one, not back to it.
     val next = if (isBook) null else {
         val chapters = vm.cachedChapters(item.source, item.slug)
@@ -279,25 +322,26 @@ private fun ResumeCard(vm: MainViewModel, item: LibraryItem, last: app.grimoire.
         if (last.chapter in read) chapters.filterNot { it.locked || it.id in read }.minByOrNull { it.number } else null
     }
     val resume = {
-        if (isBook) vm.open(Screen.BookReader(item.slug)) else vm.open(Screen.Reader(item.source, item.slug, next?.id ?: last.chapter))
+        if (isAudio) vm.playAudio(item.slug) else if (isBook) vm.open(Screen.BookReader(item.slug)) else vm.open(Screen.Reader(item.source, item.slug, next?.id ?: last.chapter))
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = resume),
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Cover(item.cover ?: if (isBook) vm.app.books.localCover(item.slug) else null, item.source, Modifier.width(44.dp).aspectRatio(0.7f).clip(MaterialTheme.shapes.extraSmall))
+            Cover(item.cover ?: if (isAudio) vm.app.audio.localCover(item.slug) else if (isBook) vm.app.books.localCover(item.slug) else null, item.source, Modifier.width(44.dp).aspectRatio(0.7f).clip(MaterialTheme.shapes.extraSmall))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("REPRENDRE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                Text(if (isAudio) "REPRENDRE L'ÉCOUTE" else "REPRENDRE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (isBook) item.title else "${item.title} · ${next?.name ?: last.chapterName}",
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val fraction = if (isBook) Books.percent(last) / 100f else if (next != null) 0f else if (last.pages > 0) (last.page + 1f) / last.pages else 0f
+                val percent = if (isAudio) audioPercent(last) else if (isBook) Books.percent(last) else 0
+                val fraction = if (isBook) percent / 100f else if (next != null) 0f else if (last.pages > 0) (last.page + 1f) / last.pages else 0f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LinearProgressIndicator(progress = { fraction }, drawStopIndicator = {}, gapSize = 0.dp, modifier = Modifier.weight(1f).height(3.dp))
                     Text(
-                        if (isBook) "${Books.percent(last)} %" else if (next != null) "chapitre suivant" else if (last.pages > 0) "page ${last.page + 1} / ${last.pages}" else "",
+                        if (isBook) "$percent %" else if (next != null) "chapitre suivant" else if (last.pages > 0) "page ${last.page + 1} / ${last.pages}" else "",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

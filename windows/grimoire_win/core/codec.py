@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .model import WEB_TYPE, Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig
+from .model import WEB_TYPE, AudioChapter, AudioInfo, Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig
 
 FORMAT_VERSION = 1
 
@@ -79,15 +79,41 @@ def encode_library(items: tuple[LibraryItem, ...]) -> str:
             o["file"] = i.file
         if i.isbn:
             o["isbn"] = i.isbn
+        if i.audio:
+            o["audio"] = _encode_audio(i.audio)
         out.append(o)
     return _dump({"items": out})
+
+
+def _encode_audio(a: AudioInfo) -> dict:
+    o = {}
+    if a.asin:
+        o["asin"] = a.asin
+    o.update({"authors": list(a.authors), "narrators": list(a.narrators), "duration": a.duration,
+              "chapters": [{"title": c.title, "start": c.start} for c in a.chapters]})
+    if a.description:
+        o["description"] = a.description
+    if a.series:
+        o["series"] = a.series
+    return o
+
+
+def _decode_audio(o: dict | None) -> AudioInfo | None:
+    if not isinstance(o, dict):
+        return None
+    return AudioInfo(
+        asin=o.get("asin") or None, authors=tuple(o.get("authors") or ()), narrators=tuple(o.get("narrators") or ()),
+        duration=int(o.get("duration") or 0),
+        chapters=tuple(AudioChapter(c.get("title", ""), int(c.get("start") or 0)) for c in o.get("chapters") or ()),
+        description=o.get("description") or None, series=o.get("series") or None,
+    )
 
 
 def decode_library(text: str) -> tuple[LibraryItem, ...]:
     return tuple(
         LibraryItem(o["source"], o["slug"], o.get("title", ""), o.get("cover") or None, Kind.of(o.get("kind")),
                     int(o.get("added") or 0), tuple(o.get("isbns") or ()), o.get("link") or None, o.get("page") or None,
-                    o.get("file") or None, o.get("isbn") or None)
+                    o.get("file") or None, o.get("isbn") or None, _decode_audio(o.get("audio")))
         for o in _root(text).get("items") or []
     )
 

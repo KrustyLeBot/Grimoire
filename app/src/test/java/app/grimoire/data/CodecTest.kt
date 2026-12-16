@@ -17,6 +17,20 @@ class CodecTest {
         assertEquals("https://example.org/s/Le%20Petit%20Prince", web.searchUrl(" Le Petit Prince "))
     }
 
+    @Test
+    fun audiobookRoundTripAndPosition() {
+        val item = LibraryItem(
+            "audio", "asin-B07SC4FK1Y", "Le Messie de Dune", "https://c", Kind.AUDIOBOOK, 5,
+            audio = AudioInfo("B07SC4FK1Y", listOf("Frank Herbert"), listOf("Benjamin Jungers"), 37_200_000, listOf(AudioChapter("Un", 0), AudioChapter("Deux", 60_000)), "Résumé", "Dune, tome 2"),
+        )
+        assertEquals(listOf(item), Codec.library(Codec.library(listOf(item))))
+        var d = Ops.addAudiobook(item.copy(title = "x", cover = null, audio = AudioInfo(duration = 0)))(AppData())
+        d = Ops.addAudiobook(item)(d)
+        assertEquals(item.copy(title = "Le Messie de Dune"), d.library.single())
+        d = Ops.audioPosition(item.key, 1, "Deux", 30, 120, now = 7)(d)
+        assertEquals(LastRead("1", "Deux", 30, 120, 7, 250), d.progress[item.key]!!.last)
+    }
+
     /** Web searches of older versions, kept apart, come back as enabled "web" sources. */
     @Test
     fun legacyWebSearches() {

@@ -43,6 +43,17 @@ same self-update, same Proton Drive sync through Synchrotron.
   the ISBN can be typed on the book's page at any time, and every device then uses it. Reader in
   pages or scroll, light / dark / paper colours, table of contents, text size; position and "read"
   are synced.
+- **Audiobooks**: « + » › Livre audio (an .m4b, .m4a, .mp3… anywhere on the device), or « + » ›
+  Audible: sign in on Amazon's own page (two-step verification included; once per device), list
+  the account's books and download one as a plain .m4b (no DRM) into the device's audiobooks folder,
+  as [Libation](https://github.com/rmcrackan/Libation) does. Title, people, chapters and cover come
+  from the file's tags, then Audible's public catalogue (correctable with a search on the book's
+  page). The files are **not synced**: each device remembers where its copy is (a file is first looked
+  for in its audiobooks folder by name or ASIN, otherwise asked for once). The position, the chapter
+  and "écouté" are synced like a book's, so the phone and the computer go on from each other.
+  Player in the style of [Audiobookshelf](https://github.com/advplyr/audiobookshelf): chapters,
+  −10 s / +30 s, speed, sleep timer (minutes or end of chapter); in the background with the media
+  notification on Android, docked at the bottom of the window on Windows.
 - **Browser**: web searches and a book's download page open in the default browser (its accounts,
   its downloads; an EPUB is then opened with Grimoire). Only a source's login stays inside the app,
   whose cookies it reuses: windows that site opens (a login with Google, a "connect" popup) open

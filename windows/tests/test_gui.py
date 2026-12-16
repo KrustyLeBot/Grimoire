@@ -203,3 +203,41 @@ def test_every_screen_at_every_width(qapp, window):
         sys.excepthook = old
     assert not errors, errors[0]
     assert window.stack.count() == 1
+
+
+def test_audiobook_import_page_player_and_audible(qapp, window, tmp_path):
+    import shutil
+
+    from conftest import FIXTURES
+    from grimoire_win.ui import audio_screens
+
+    src = tmp_path / "Le Livre Test.m4b"
+    shutil.copy(FIXTURES / "audio" / "test.m4b", src)
+    window.app.config.audio_folder = str(tmp_path / "audiobooks")
+    book_id = audio_screens.import_file(window, src)
+    assert book_id and window.app.audio.path_of(book_id) == src
+    item = window.app.data.item(f"audio:{book_id}")
+    assert item.kind is Kind.AUDIOBOOK and len(item.audio.chapters) == 2
+    lib = window.home.library
+    lib._filter("all")
+    titles = {lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())}
+    assert "Le Livre Test" in titles
+    window.show_audiobook(book_id)
+    qapp.processEvents()
+    # Playing: the position goes to the synced progress, the bar shows the book.
+    window.app.player.play(book_id, src)
+    for _ in range(40):
+        qapp.processEvents()
+        time.sleep(0.05)
+    window.app.player.seek(1600)
+    window.app.player.save(persist=True)
+    last = window.app.data.progress_of(f"audio:{book_id}").last
+    assert last is not None and last.chapter == "1" and last.chapter_name == "Chapitre 1"
+    assert not window.player_bar.isHidden()
+    window.player_bar.render()
+    window.app.player.stop()
+    assert window.player_bar.isHidden()
+    window.show_audible()
+    qapp.processEvents()
+    assert isinstance(window.stack.currentWidget(), audio_screens.AudibleScreen)
+    window.back()

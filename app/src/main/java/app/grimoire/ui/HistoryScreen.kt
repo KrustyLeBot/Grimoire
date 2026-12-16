@@ -52,21 +52,24 @@ private fun History(vm: MainViewModel, online: Boolean) {
             val slug = key.substringAfter(':')
             val item = data.library.firstOrNull { it.key == key }
             val title = item?.title ?: vm.app.cache.load(source, slug)?.title ?: slug
-            val book = source == Books.SOURCE
-            val cover = item?.cover ?: if (book) vm.app.books.localCover(slug) else null
+            val audio = source == app.grimoire.audio.AudioBooks.SOURCE
+            val book = source == Books.SOURCE || audio
+            val cover = item?.cover ?: if (audio) vm.app.audio.localCover(slug) else if (book) vm.app.books.localCover(slug) else null
             val available = if (book) true else online || "${seriesKey(source, slug.replace('/', '_'))}:${last.chapter}" in done
             item(key = key) {
                 ListItem(
                     headlineContent = { Text(title, maxLines = 1) },
                     supportingContent = {
                         Text(
-                            if (book) "${last.chapterName} · ${Books.percent(last)} %"
+                            if (audio) "${last.chapterName} · ${audioPercent(last)} % écouté"
+                            else if (book) "${last.chapterName} · ${Books.percent(last)} %"
                             else "${last.chapterName} · page ${last.page + 1}${if (last.pages > 0) " / ${last.pages}" else ""}",
                         )
                     },
                     leadingContent = { Cover(cover, source, Modifier.size(48.dp, 64.dp)) },
                     modifier = if (!available) Modifier.alpha(0.38f) else Modifier.tappable {
                         when {
+                            audio -> vm.openDetail(Screen.Audiobook(slug))
                             !book -> vm.open(Screen.Reader(source, slug, last.chapter))
                             slug in books -> vm.open(Screen.BookReader(slug))
                             else -> vm.open(Screen.Book(slug))

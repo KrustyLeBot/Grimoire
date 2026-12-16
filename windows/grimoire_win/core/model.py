@@ -11,6 +11,7 @@ class Kind(Enum):
     MANGA = "manga"
     WEBTOON = "webtoon"
     NOVEL = "novel"
+    AUDIOBOOK = "audiobook"
 
     @staticmethod
     def of(raw: str | None) -> "Kind":
@@ -54,6 +55,26 @@ class SourceConfig:
 
 
 @dataclass(frozen=True)
+class AudioChapter:
+    """A chapter of an audiobook: its title and where it starts, in milliseconds."""
+    title: str
+    start: int
+
+
+@dataclass(frozen=True)
+class AudioInfo:
+    """What is known of an audiobook, synced with the library: Audible's ASIN when there is one, the people,
+    the length (ms) and the chapters, so every device shows them before having the file."""
+    asin: str | None = None
+    authors: tuple[str, ...] = ()
+    narrators: tuple[str, ...] = ()
+    duration: int = 0
+    chapters: tuple[AudioChapter, ...] = ()
+    description: str | None = None
+    series: str | None = None
+
+
+@dataclass(frozen=True)
 class LibraryItem:
     """A series in the library; a book from a file has the source "files" and its book id as slug."""
     source: str
@@ -67,6 +88,7 @@ class LibraryItem:
     page: str | None = None
     file: str | None = None  # a book's file name in the synced books folder (older books: <id>.epub)
     isbn: str | None = None  # the ISBN typed by the user: the lookup uses it instead of the file's
+    audio: AudioInfo | None = None  # an audiobook's description (source "audio"): synced, its file is not
 
     @property
     def key(self) -> str:

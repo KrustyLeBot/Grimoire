@@ -16,6 +16,11 @@ import app.grimoire.book.Books
 import app.grimoire.book.Epub
 import app.grimoire.book.Imported
 import app.grimoire.book.Isbn
+import app.grimoire.audio.Audible
+import app.grimoire.audio.AudibleBook
+import app.grimoire.audio.AudibleLogin
+import app.grimoire.audio.AudioBooks
+import app.grimoire.data.AudioInfo
 import app.grimoire.data.LibraryItem
 import app.grimoire.data.Codec
 import app.grimoire.data.Ops
@@ -52,6 +57,10 @@ sealed interface Screen {
     data object History : Screen
     data class Book(val id: String) : Screen
     data class BookReader(val id: String) : Screen
+    data class Audiobook(val id: String) : Screen
+    data object Player : Screen
+    data object Audible : Screen
+    data class AudibleLogin(val locale: String) : Screen
 }
 
 /** The home screen's destinations: the bottom bar on a phone, the rail on a wide screen. */
@@ -97,7 +106,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var listDetail = false
 
     /** A series' or a book's page: shown next to the home screen on a wide window. */
-    private val Screen.isDetail get() = this is Screen.Series || this is Screen.Book
+    private val Screen.isDetail get() = this is Screen.Series || this is Screen.Book || this is Screen.Audiobook
 
     /** Opens a series' or a book's page; on a wide window it replaces the one shown beside the list. */
     fun openDetail(s: Screen) {
@@ -113,6 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun isSide(source: String, slug: String): Boolean = when (val side = sideScreen) {
         is Screen.Series -> side.source == source && side.slug == slug
         is Screen.Book -> source == Books.SOURCE && side.id == slug
+        is Screen.Audiobook -> source == AudioBooks.SOURCE && side.id == slug
         else -> false
     }
 
@@ -216,7 +226,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unread(item: LibraryItem): Int {
         val read = progress(item.key).read
-        if (item.source == Books.SOURCE) return if (Books.READ in read) 0 else 1
+        if (item.source == Books.SOURCE || item.source == AudioBooks.SOURCE) return if (Books.READ in read) 0 else 1
         return cachedChapters(item.source, item.slug).count { !it.locked && it.id !in read }
     }
 
@@ -241,7 +251,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshing = true
         viewModelScope.launch {
             try {
-                data.value.library.filter { it.source != Books.SOURCE }.sortedByDescending { progress(it.key).last?.at ?: it.added }.forEach { item ->
+                data.value.library.filter { it.source != Books.SOURCE && it.source != AudioBooks.SOURCE }.sortedByDescending { progress(it.key).last?.at ?: it.added }.forEach { item ->
                     loadSeries(item.source, item.slug, force = true).join()
                 }
                 app.settings.libraryCheckedAt = System.currentTimeMillis()
@@ -440,6 +450,194 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bookLookup.remove(id)
         describeBook(id, force = true)
         return true
+    }
+
+    // ---- audiobooks ----
+
+    /** A book whose file this device does not know yet: the screen asks the user to point to it. */
+    var locateFor by mutableStateOf<String?>(null)
+        private set
+
+    /** An audio file opened from a file manager, the picker or « + »: added to the library (its file stays where it is). */
+    fun importAudio(uri: Uri, forId: String? = null) {
+        importing = true
+        viewModelScope.launch {
+            try {
+                val item = app.audio.import(uri, forId)
+                val existing = data.value.library.firstOrNull { it.key == item.key }
+                if (existing == null) store.update(op = Ops.addAudiobook(item))
+                else if (existing.audio?.chapters.isNullOrEmpty() || (existing.audio?.duration ?: 0) <= 0) {
+                    // Only what the library lacks comes from the file: the description chosen stays.
+                    val a = existing.audio ?: AudioInfo()
+                    store.update(op = Ops.addAudiobook(existing.copy(cover = null, audio = a.copy(chapters = a.chapters.ifEmpty { item.audio?.chapters.orEmpty() }, duration = if (a.duration > 0) a.duration else item.audio?.duration ?: 0))))
+                }
+                if (forId == null) {
+                    show(if (existing == null) "« ${item.title} » ajouté à la bibliothèque" else "Fichier de « ${existing.title} » retrouvé")
+                    openDetail(Screen.Audiobook(item.slug))
+                }
+                if (existing == null) describeAudio(item.slug, automatic = true)
+                if (forId != null) playAudio(forId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show("Import impossible : ${describe(e)}")
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    /** Plays a book: from its file on this device, found in the audiobooks folder, or else asked for. */
+    fun playAudio(id: String, start: Long? = null, openPlayer: Boolean = true) {
+        viewModelScope.launch {
+            val uri = app.audio.uriOf(id) ?: app.audio.item(id)?.let { app.audio.findInFolder(it) }
+            if (uri == null) {
+                locateFor = id
+                return@launch
+            }
+            app.player.play(id, uri, start)
+            if (openPlayer && screen != Screen.Player) open(Screen.Player)
+        }
+    }
+
+    /** The answer to [locateFor]: the file picked (null: cancelled). */
+    fun located(uri: Uri?) {
+        val id = locateFor ?: return
+        locateFor = null
+        if (uri != null) importAudio(uri, forId = id)
+    }
+
+    fun askFile(id: String) {
+        locateFor = id
+    }
+
+    fun forgetAudioFile(id: String) {
+        if (app.player.state.value.id == id) app.player.stop()
+        app.audio.forget(id)
+    }
+
+    fun removeAudiobook(id: String) {
+        if (app.player.state.value.id == id) app.player.stop()
+        removeFromLibrary(seriesKey(AudioBooks.SOURCE, id))
+        app.audio.delete(id)
+        back()
+    }
+
+    /** Audible's catalogue, to describe a book: searched with what the user typed. */
+    val audioLookup = mutableStateMapOf<String, String>()
+
+    suspend fun searchAudible(query: String): List<AudibleBook> = Audible.search(query, Audible.locale(app.audible.account.value?.locale))
+
+    /**
+     * Describes a book from Audible's catalogue: by its ASIN, or the first result for its title
+     * and author when it is clearly the same book ([automatic]: right after the import).
+     */
+    fun describeAudio(id: String, automatic: Boolean = false) {
+        if (!app.online.value) return
+        val item = app.audio.item(id) ?: return
+        audioLookup[id] = LOOKING
+        viewModelScope.launch {
+            audioLookup[id] = try {
+                val locale = Audible.locale(app.audible.account.value?.locale)
+                val found = item.audio?.asin?.let { Audible.product(it, locale) }
+                    ?: Audible.search("${item.title} ${item.audio?.authors?.firstOrNull().orEmpty()}", locale)
+                        .firstOrNull { sameTitle(it.title, item.title) }
+                if (found != null) {
+                    applyAudible(id, found)
+                    ""
+                } else if (automatic) "" else "Pas trouvé sur Audible"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Audible injoignable : ${describe(e)}"
+            }
+        }
+    }
+
+    private fun sameTitle(a: String, b: String): Boolean {
+        fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("[^a-z0-9]"), "")
+        val x = norm(a)
+        val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x.contains(y) || y.contains(x))
+    }
+
+    /** What the user picked in Audible's catalogue becomes the book's description, on every device. */
+    fun applyAudible(id: String, book: AudibleBook) {
+        val item = app.audio.item(id) ?: return
+        val a = item.audio ?: AudioInfo()
+        store.update(
+            op = Ops.addAudiobook(
+                item.copy(
+                    title = book.title, cover = book.cover,
+                    audio = a.copy(
+                        asin = book.asin, authors = book.authors.ifEmpty { a.authors }, narrators = book.narrators.ifEmpty { a.narrators },
+                        duration = if (a.duration > 0) a.duration else book.minutes * 60_000L,
+                        description = book.description ?: a.description, series = book.series ?: a.series,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    // ---- Audible account ----
+
+    var audibleLogin by mutableStateOf<AudibleLogin?>(null)
+        private set
+    var audibleBooks by mutableStateOf<List<AudibleBook>>(emptyList())
+        private set
+    var audibleLoading by mutableStateOf(false)
+        private set
+    var audibleError by mutableStateOf<String?>(null)
+        private set
+
+    fun startAudibleLogin(localeCode: String) {
+        audibleLogin = Audible.startLogin(Audible.locale(localeCode))
+        open(Screen.AudibleLogin(localeCode))
+    }
+
+    /** Amazon sent back to its landing page with the code: this device is registered. */
+    fun finishAudibleLogin(code: String) {
+        val login = audibleLogin ?: return
+        audibleLogin = null
+        back()
+        audibleLoading = true
+        viewModelScope.launch {
+            try {
+                app.audible.signedIn(Audible.register(login, code))
+                show("Compte Audible connecté")
+                loadAudible()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                audibleError = "Connexion impossible : ${describe(e)}"
+                audibleLoading = false
+            }
+        }
+    }
+
+    fun loadAudible() {
+        if (audibleBooks.isEmpty()) audibleBooks = app.audible.cachedLibrary()
+        if (app.audible.account.value == null || !app.online.value) return
+        audibleLoading = true
+        audibleError = null
+        viewModelScope.launch {
+            try {
+                audibleBooks = app.audible.library()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                audibleError = describe(e)
+            } finally {
+                audibleLoading = false
+            }
+        }
+    }
+
+    fun signOutAudible() {
+        viewModelScope.launch {
+            app.audible.signOut()
+            audibleBooks = emptyList()
+        }
     }
 
     // ---- web searches ----

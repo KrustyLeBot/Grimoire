@@ -38,6 +38,9 @@ class GrimoireApp : Application(), SingletonImageLoader.Factory {
     val settings by lazy { Settings(this) }
     val books by lazy { Books(this, http, store) }
     val lookup by lazy { BookLookup(http) }
+    val audio by lazy { app.grimoire.audio.AudioBooks(this, store) }
+    val player by lazy { app.grimoire.audio.AudioPlayer(this) }
+    val audible by lazy { app.grimoire.audio.AudibleSync(this) }
 
     /** Work that outlives a screen (marking a chapter read when leaving the reader, say). */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

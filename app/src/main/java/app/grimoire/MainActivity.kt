@@ -7,6 +7,13 @@ import androidx.core.content.IntentCompat
 import app.grimoire.book.BookReaderModel
 import app.grimoire.book.BookReaderScreen
 import app.grimoire.ui.BookScreen
+import app.grimoire.audio.AudioBooks
+import app.grimoire.ui.AudibleLoginScreen
+import app.grimoire.ui.AudibleScreen
+import app.grimoire.ui.AudiobookScreen
+import app.grimoire.ui.LocateDialog
+import app.grimoire.ui.PlayerScreen
+import androidx.activity.compose.rememberLauncherForActivityResult
 import app.grimoire.ui.MoveBookDialog
 import android.os.Build
 import android.os.Bundle
@@ -93,6 +100,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (vm.pendingImport != null) MoveBookDialog(vm)
+                // An audiobook whose file this device does not know: asked once, then remembered.
+                val locate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.located(uri) }
+                vm.locateFor?.let { id -> LocateDialog(vm, id) { locate.launch(AudioBooks.MIME_TYPES) } }
             }
         }
     }
@@ -109,6 +119,10 @@ class MainActivity : ComponentActivity() {
             Screen.Settings -> SettingsScreen(vm)
             Screen.History -> HistoryScreen(vm)
             is Screen.Book -> BookScreen(vm, s.id)
+            is Screen.Audiobook -> AudiobookScreen(vm, s.id)
+            Screen.Player -> PlayerScreen(vm)
+            Screen.Audible -> AudibleScreen(vm)
+            is Screen.AudibleLogin -> AudibleLoginScreen(vm)
             is Screen.BookReader -> {
                 val model = remember(s.id) { BookReaderModel(vm.app, s.id, vm.app.scope) }
                 BookReaderScreen(model, onBack = { vm.back() })
@@ -150,12 +164,17 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
-                if (uri.scheme == "http" || uri.scheme == "https") vm.downloadBook(uri.toString()) else vm.openBookFile(uri)
+                when {
+                    uri.scheme == "http" || uri.scheme == "https" -> vm.downloadBook(uri.toString())
+                    isAudio(intent.type ?: contentResolver.getType(uri), uri) -> vm.importAudio(uri)
+                    else -> vm.openBookFile(uri)
+                }
             }
             Intent.ACTION_SEND -> {
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("""https?://\S+""").find(it)?.value }
                 when {
+                    stream != null && isAudio(intent.type, stream) -> vm.importAudio(stream)
                     stream != null -> vm.openBookFile(stream)
                     link != null -> vm.downloadBook(link)
                     else -> vm.show("Partage un fichier EPUB, ou un lien vers un .epub")
@@ -163,6 +182,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun isAudio(type: String?, uri: Uri): Boolean =
+        type?.startsWith("audio/") == true || uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase() in AudioBooks.EXTENSIONS
 
     override fun onStart() {
         super.onStart()

@@ -5,6 +5,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QStandardPaths, Signal
 
+from .audio import audible
+from .audio.downloads import AudibleDownloads
+from .audio.player import AudioPlayer
+from .audio.store import AudioBooks
 from .books.lookup import Lookup
 from .books.store import Books
 from .config import Config
@@ -41,6 +45,9 @@ class App(QObject):
         self.downloads = Downloads(private, self.sources)
         self.books = Books(self.store, private)
         self.lookup = Lookup(self.http)
+        self.audio = AudioBooks(self.store, private, config)
+        self.player = AudioPlayer(self)
+        self.audible_downloads = AudibleDownloads(self)
         self.store.load()
         self.migrate_books()
 
@@ -55,6 +62,19 @@ class App(QObject):
         if moved:
             from .core import ops
             self.store.update(ops.book_files(moved))
+
+    # ---- Audible account of this computer (private, never synced) ----
+
+    def audible_account(self) -> audible.Account | None:
+        return audible.Account.load(self.private / "audible.json")
+
+    def set_audible_account(self, account: audible.Account | None) -> None:
+        path = self.private / "audible.json"
+        if account is None:
+            path.unlink(missing_ok=True)
+            (self.private / "audible-library.json").unlink(missing_ok=True)
+        else:
+            account.save(path)
 
     @property
     def data(self):

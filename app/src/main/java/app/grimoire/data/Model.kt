@@ -26,11 +26,30 @@ data class LibraryItem(
     val file: String? = null,
     /** The ISBN typed by the user: the lookup uses it instead of the file's. */
     val isbn: String? = null,
+    /** An audiobook's description (source "audio"): the same on every device, its file is not. */
+    val audio: AudioInfo? = null,
 ) {
     val key get() = seriesKey(source, slug)
 }
 
 fun seriesKey(source: String, slug: String) = "$source:$slug"
+
+/** A chapter of an audiobook: its title and where it starts, in milliseconds. */
+data class AudioChapter(val title: String, val start: Long)
+
+/**
+ * What is known of an audiobook, synced with the library: Audible's [asin] when there is one,
+ * the people, the length (ms) and the chapters, so every device shows them before having the file.
+ */
+data class AudioInfo(
+    val asin: String? = null,
+    val authors: List<String> = emptyList(),
+    val narrators: List<String> = emptyList(),
+    val duration: Long = 0,
+    val chapters: List<AudioChapter> = emptyList(),
+    val description: String? = null,
+    val series: String? = null,
+)
 
 /**
  * Where reading stopped. For a book: [chapter] is the spine index, [page] the position inside it
