@@ -137,7 +137,8 @@ fun AudiobookScreen(vm: MainViewModel, id: String) {
                 else DropdownMenuItem({ Text("Marquer comme écouté") }, { menu = false; vm.markRead(AudioBooks.SOURCE, id, listOf(AudioBooks.READ)) }, leadingIcon = { Icon(Icons.Default.Done, null) })
                 DropdownMenuItem({ Text("Chercher les infos sur Audible") }, { menu = false; search = true }, leadingIcon = { Icon(Icons.Default.Search, null) })
                 DropdownMenuItem({ Text(if (file != null) "Changer de fichier" else "Choisir le fichier") }, { menu = false; vm.askFile(id) }, leadingIcon = { Icon(Icons.Default.FileOpen, null) })
-                if (file != null) DropdownMenuItem({ Text("Oublier le fichier sur cet appareil") }, { menu = false; vm.forgetAudioFile(id) }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
+                if (file != null) DropdownMenuItem({ Text("Supprimer le fichier de cet appareil") }, { menu = false; confirm = "delete" }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
+                if (file != null) DropdownMenuItem({ Text("Oublier le fichier (sans le supprimer)") }, { menu = false; vm.forgetAudioFile(id) }, leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) })
                 DropdownMenuItem({ Text("Retirer de la bibliothèque") }, { menu = false; confirm = "remove" }, leadingIcon = { Icon(Icons.Default.RemoveCircleOutline, null) })
             }
         }
@@ -192,11 +193,18 @@ fun AudiobookScreen(vm: MainViewModel, id: String) {
                     ) { OutlinedButton(onClick = { vm.askFile(id) }) { Text("Choisir") } }
                 } else {
                     val name = remember(file) { vm.app.audio.displayName(android.net.Uri.parse(file)) ?: file }
-                    Text(
-                        "Fichier : $name",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Fichier : $name",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { confirm = "delete" }) { Icon(Icons.Default.DeleteOutline, "Supprimer le fichier de cet appareil") }
+                    }
+                    if (read) SuiteBanner(
+                        "Écouté jusqu'au bout. Tu peux supprimer le fichier de cet appareil pour libérer de la place ; le livre reste dans ta bibliothèque.",
+                        tone = Tone.Info, title = "Livre terminé", icon = Icons.Default.Done,
+                    ) { OutlinedButton(onClick = { confirm = "delete" }) { Text("Supprimer") } }
                 }
                 vm.audioLookup[id]?.takeIf { it.length > 1 }?.let {
                     SuiteBanner(it, tone = Tone.Info, title = "Infos en ligne", icon = Icons.Default.Search) {
@@ -223,6 +231,10 @@ fun AudiobookScreen(vm: MainViewModel, id: String) {
     }
 
     if (search) AudibleSearchDialog(vm, id, item?.let { "${it.title} ${it.audio?.authors?.firstOrNull().orEmpty()}".trim() }.orEmpty()) { search = false }
+    if (confirm == "delete") ConfirmDialog(
+        "Supprimer le fichier ?", "Le fichier audio est supprimé de cet appareil seulement. Le livre reste dans ta bibliothèque avec ta progression, et tes autres appareils gardent leur copie.",
+        "Supprimer", onConfirm = { vm.deleteAudioFile(id) }, onDismiss = { confirm = null }, destructive = true,
+    )
     if (confirm == "remove") ConfirmDialog(
         "Retirer ce livre ?", "Il disparaît de la bibliothèque sur tous tes appareils, avec sa progression. Le fichier audio n'est pas supprimé.",
         "Retirer", onConfirm = { vm.removeAudiobook(id) }, onDismiss = { confirm = null }, destructive = true,

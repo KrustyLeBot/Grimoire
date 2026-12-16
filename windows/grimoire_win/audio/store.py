@@ -148,6 +148,18 @@ class AudioBooks:
             asin=tags.asin, authors=tags.authors, narrators=tags.narrators, duration=tags.duration,
             chapters=tuple(AudioChapter(c.title, c.start) for c in tags.chapters), description=tags.description))
 
+    def delete_file(self, book_id: str) -> bool:
+        """Deletes the book's file from this computer (the other devices keep theirs), then forgets it."""
+        p = self._paths.get(book_id)
+        if p is None:
+            return False
+        try:
+            Path(p).unlink(missing_ok=True)
+        except OSError:
+            return False
+        self.forget(book_id)
+        return True
+
     def local_cover(self, book_id: str) -> str | None:
         f = self.cover_dir / f"{book_id}.jpg"
         return f.as_uri() if f.exists() else None

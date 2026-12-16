@@ -211,7 +211,8 @@ nothing and fails. The app updates itself from that release (suite kit).
   `file://` path when the file is on the phone's storage, else a content uri with a persisted permission).
   Playing a book with no known file looks in the device's audiobooks folder (setting; Android
   `Audiobooks`, Windows `Musique/Livres audio`) for `<Titre - Auteur>.<ext>` or a file whose tags carry its
-  ASIN (or give its id), then asks for the file once.
+  ASIN (or give its id), then asks for the file once. « Supprimer le fichier » (book page; offered once the
+  book is listened to) deletes it from this device only; the book and its progress stay.
 - **Import**: tags of MP4 (`ilst`: ©nam, ©ART/aART, ©nrt/©wrt, desc/ldes, covr, CDEK/ASIN; length from
   `mvhd`; chapters from Nero `chpl` or the QuickTime chapter track) or MP3 (ID3v2.3/2.4: TIT2, TPE1,
   TCOM, COMM, APIC, TLEN, CHAP). A file with the ASIN of a library book is that book. Right after an

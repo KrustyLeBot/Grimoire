@@ -176,6 +176,18 @@ class AudioBooks(private val context: Context, private val store: Store) {
     /** The name a downloaded file gets: "Titre - Auteur". */
     fun baseName(item: LibraryItem) = Books.baseName(item.title, item.audio?.authors.orEmpty())
 
+    /** Deletes the book's file from this device (the other devices keep theirs), then forgets it. */
+    suspend fun deleteFile(id: String): Boolean = withContext(Dispatchers.IO) {
+        val uri = _located.value[id]?.let(Uri::parse) ?: return@withContext false
+        val gone = when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).let { f -> !f.exists() || f.delete() } } == true
+            else -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false) ||
+                runCatching { context.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+        }
+        if (gone) forget(id)
+        gone
+    }
+
     fun delete(id: String) {
         forget(id)
         File(coverDir, "$id.jpg").delete()

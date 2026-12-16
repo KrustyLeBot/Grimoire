@@ -148,3 +148,18 @@ def test_import_and_find_in_folder(tmp_path):
     assert books.find_in_folder(item).name == "Le Livre Test - Jeanne Auteur.m4b"
     assert books.path_of(item.slug) is not None
     assert audio.chapter_at(item.audio.chapters, 2000) == 1
+
+
+def test_delete_file(tmp_path):
+    from grimoire_win.core.store import Store
+
+    class Config:
+        audio_folder = str(tmp_path)
+    (tmp_path / "sync").mkdir()
+    s = Store(tmp_path / "sync", lambda: ())
+    s.load()
+    books = audio.AudioBooks(s, tmp_path / "private", Config())
+    f = tmp_path / "book.m4b"
+    shutil.copy(M4B, f)
+    item = books.import_file(f)
+    assert books.delete_file(item.slug) and not f.exists() and books.path_of(item.slug) is None
