@@ -141,16 +141,16 @@ object Audible {
         }
         val images = o.optJSONObject("product_images")
         return AudibleBook(
-            asin = o.optString("asin"),
-            title = o.optString("title"),
-            subtitle = o.optString("subtitle").ifBlank { null },
+            asin = o.text("asin").orEmpty(),
+            title = o.text("title").orEmpty(),
+            subtitle = o.text("subtitle"),
             authors = names("authors"),
             narrators = names("narrators"),
             minutes = o.optInt("runtime_length_min"),
             cover = images?.let { i -> i.keys().asSequence().firstOrNull()?.let { i.optString(it) } },
-            description = (o.optString("publisher_summary").ifBlank { o.optString("merchandising_summary") }).let(::plain).ifBlank { null },
+            description = (o.text("publisher_summary") ?: o.text("merchandising_summary"))?.let(::plain)?.let(::text),
             series = series,
-            language = o.optString("language").ifBlank { null },
+            language = o.text("language"),
             temporary = temporary(o),
             until = until(o),
         )
@@ -175,6 +175,10 @@ object Audible {
         }
         return dates.map { it.take(10) }.filter { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) && it < "2090" }.minOrNull()
     }
+
+    /** A text field: Audible's JSON nulls (and "null" kept by an older version) are no text. */
+    fun text(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+    private fun JSONObject.text(key: String): String? = if (isNull(key)) null else Audible.text(optString(key))
 
     /** Summaries come in HTML. */
     fun plain(html: String): String = html.replace(Regex("(?i)<br\\s*/?>|</p>"), "\n").replace(Regex("<[^>]+>"), "")

@@ -131,6 +131,10 @@ fun AudiobookScreen(vm: MainViewModel, id: String) {
     var search by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     val file = located[id]
+    // No summary yet: Audible's catalogue gives one (by ASIN, else by title and author), once per visit.
+    LaunchedEffect(id, audio?.description == null) {
+        if (item != null && audio?.description == null && vm.audioLookup[id] == null) vm.describeAudio(id, automatic = true)
+    }
 
     Scaffold(topBar = {
         SuiteTopBar(item?.title ?: "Livre audio", onBack = { vm.back() }) {
