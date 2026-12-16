@@ -207,9 +207,9 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
             val next = details?.let { vm.nextToRead(s.source, it) }
             @Composable
             fun ReadButton(modifier: Modifier) {
-                if (details == null || next == null) return
-                val resume = progress?.last?.chapter == next.id
-                val page = progress?.pages?.get(next.id)?.takeIf { next.id !in read }
+                // Once started, « Continuer » sits on the chapter in progress, in the list (which
+                // opens centred on it); this button is only for the first reading.
+                if (details == null || next == null || started) return
                 Button(
                     onClick = { vm.read(s.source, details, next) },
                     enabled = online || downloaded(next),
@@ -218,8 +218,7 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        (if (resume) "Continuer · " else if (read.isEmpty()) "Lire · " else "Lire la suite · ") + next.name +
-                            (page?.let { " · p. ${it + 1}" } ?: ""),
+                        "Lire · " + next.name,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -308,6 +307,18 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
                                         progress = { (last.page + 1f) / last.pages }, drawStopIndicator = {}, gapSize = 0.dp,
                                         modifier = Modifier.padding(top = 4.dp).fillMaxWidth(0.7f).height(3.dp),
                                     )
+                                }
+                            }
+                            if (isCurrent && !c.locked) {
+                                Button(
+                                    onClick = { vm.read(s.source, details, c) },
+                                    enabled = available,
+                                    contentPadding = PaddingValues(start = 10.dp, end = 14.dp),
+                                    modifier = Modifier.padding(start = 8.dp).height(36.dp),
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Continuer", maxLines = 1)
                                 }
                             }
                             when {

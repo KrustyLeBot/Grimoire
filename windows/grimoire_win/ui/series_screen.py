@@ -137,6 +137,7 @@ class SeriesScreen(QWidget):
         root.addLayout(self.body, 1)
         self._wide = None
 
+        self.continue_button = None  # on the chapter in progress, once there is one
         self.ctrl.series_changed.connect(self._changed)
         self.app.data_changed.connect(self.render)
         self.app.downloads.changed.connect(self.render)
@@ -205,6 +206,10 @@ class SeriesScreen(QWidget):
             self.filter_chips[fid].setText(f"{text} · {n}")
         started = bool(read) or p.last is not None
         self.to_current.setVisible(started and nxt is not None)
+        # Once a series is started, « Continuer » sits on the chapter in progress, in the list;
+        # the button by the details is only for the first reading.
+        self.read_button.setVisible(nxt is not None and not started)
+        self.continue_button = None
         selected = {i.data(Qt.ItemDataRole.UserRole).id for i in self.list.selectedItems()}
         scroll = self.list.verticalScrollBar().value()
         self.list.blockSignals(True)
@@ -231,7 +236,7 @@ class SeriesScreen(QWidget):
                 parts.append("téléchargé")
             text = c.name + ("   —   " + " · ".join(x for x in parts if x) if any(parts) else "")
             item = QListWidgetItem(text)
-            item.setSizeHint(QSize(0, 40 if c.id == current else 34))
+            item.setSizeHint(QSize(0, 44 if c.id == current else 34))
             item.setData(Qt.ItemDataRole.UserRole, c)
             icon = "check" if c.id in read else "download_done" if done else None
             if icon:
@@ -249,6 +254,8 @@ class SeriesScreen(QWidget):
             if c.locked:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.list.addItem(item)
+            if c.id == current and not c.locked:
+                self.list.setItemWidget(item, self._continue_row(c))
             if c.id in selected:
                 item.setSelected(True)
         self.list.blockSignals(False)
@@ -261,6 +268,21 @@ class SeriesScreen(QWidget):
         self._selection()
         if self._wide is not None:
             self._fit()  # the description may have arrived
+
+    def _continue_row(self, c: ChapterInfo) -> QWidget:
+        """« Continuer » at the right end of the chapter in progress; the rest of the row lets the
+        clicks through to the list, which still draws the chapter's text."""
+        row = QWidget()
+        row.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 8, 0)
+        lay.addStretch(1)
+        b = w.button("Continuer", "primary", lambda: self._read(c))
+        b.setIcon(icons.icon("play", theme.scheme().on_primary, 16))
+        b.setFixedHeight(32)
+        lay.addWidget(b)
+        self.continue_button = b
+        return row
 
     def _filter(self, f: str) -> None:
         self.chapter_filter = f

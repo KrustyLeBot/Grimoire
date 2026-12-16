@@ -73,7 +73,9 @@ def test_series_opens_beside_the_home_on_a_wide_window(qapp, window):
 def test_screens_open_and_close(window):
     window.show_series("poseidon-scans", "solo", "Solo Leveling", None)
     series = window.stack.currentWidget()
-    assert series.list.count() == 2 and "Lire la suite" in series.read_button.text()
+    assert series.list.count() == 2
+    # Started: « Continuer » is on the chapter in progress, not by the details.
+    assert series.read_button.isHidden() and series.continue_button is not None
     series.list.item(0).setSelected(True)
     series._mark_selected()
     assert window.app.data.progress_of("poseidon-scans:solo").read_ids.keys() == {"1", "2"}
@@ -160,9 +162,12 @@ def test_series_in_two_columns_and_chapter_filters(qapp, window):
     qapp.processEvents()
     series = window.stack.currentWidget()
     assert series.divider.isVisible()  # wide: details on the left, chapters on the right
-    assert series.read_button.text() == "Lire la suite · Chapitre 2"  # chapter 1 is read
+    assert not series.read_button.isVisible()  # chapter 1 is read: the button is on chapter 2
     current = series.list.item(0).text()
     assert current.startswith("Chapitre 2") and "En cours" in current
+    row = series.list.itemWidget(series.list.item(0))
+    assert row is not None and series.continue_button.isVisible() and series.continue_button.text() == "Continuer"
+    assert series.list.itemWidget(series.list.item(1)) is None
     series._filter("unread")
     assert series.list.count() == 1 and series.list.item(0).text().startswith("Chapitre 2")
     series._filter("downloaded")
