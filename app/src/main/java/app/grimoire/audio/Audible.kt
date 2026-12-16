@@ -45,6 +45,10 @@ data class AudibleBook(
     val description: String? = null,
     val series: String? = null,
     val language: String? = null,
+    /** Borrowed through Audible Plus (or another subscription), not bought: it leaves the library when the plan ends. */
+    val temporary: Boolean = false,
+    /** For a temporary book, the day it stops being available (yyyy-MM-dd), when Audible says. */
+    val until: String? = null,
 )
 
 /** This device, registered with Audible like the official app (see Libation, mkb79/Audible): kept on the device only. */
@@ -109,6 +113,8 @@ object Audible {
     private const val OS_VERSION = "26.2"
     const val DOWNLOAD_AGENT = "Audible/671 CFNetwork/1240.0.4 Darwin/20.6.0"
     private const val GROUPS = "contributors,media,product_attrs,product_desc,series"
+    /** The library also tells what is bought and what is borrowed (Audible Plus), as Libation reads it. */
+    private const val LIBRARY_GROUPS = "$GROUPS,customer_rights,product_plans"
     private val JSON = "application/json".toMediaType()
 
     val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
@@ -145,7 +151,29 @@ object Audible {
             description = (o.optString("publisher_summary").ifBlank { o.optString("merchandising_summary") }).let(::plain).ifBlank { null },
             series = series,
             language = o.optString("language").ifBlank { null },
+            temporary = temporary(o),
+            until = until(o),
         )
+    }
+
+    /** Libation's rule: `is_ayce` marks a book borrowed through a plan; a right that is not indefinite says the same. */
+    private fun temporary(o: JSONObject): Boolean {
+        if (o.optBoolean("is_ayce")) return true
+        val rights = o.optJSONObject("customer_rights") ?: return false
+        return rights.has("is_consumable_indefinitely") && !rights.isNull("is_consumable_indefinitely") && !rights.optBoolean("is_consumable_indefinitely", true)
+    }
+
+    /** The end of a borrowed book's rights, or of its subscription plan; far-off dates (2099…) mean none. */
+    private fun until(o: JSONObject): String? {
+        if (!temporary(o)) return null
+        val dates = mutableListOf<String>()
+        o.optJSONObject("customer_rights")?.optString("is_consumable_until")?.let { dates += it }
+        o.optJSONArray("plans")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { p ->
+                if (p.optString("plan_name").contains("ayce", true) || p.optString("plan_name").contains("minerva", true) || p.optBoolean("is_ayce")) dates += p.optString("end_date")
+            }
+        }
+        return dates.map { it.take(10) }.filter { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) && it < "2090" }.minOrNull()
     }
 
     /** Summaries come in HTML. */
@@ -302,7 +330,7 @@ object Audible {
         val out = mutableListOf<AudibleBook>()
         var page = 1
         while (true) {
-            val o = signedJson(account, "GET", "$api/1.0/library?num_results=200&page=$page&response_groups=$GROUPS&image_sizes=500&sort_by=-PurchaseDate")
+            val o = signedJson(account, "GET", "$api/1.0/library?num_results=200&page=$page&response_groups=$LIBRARY_GROUPS&image_sizes=500&sort_by=-PurchaseDate")
             val items = products(o.optJSONArray("items"))
             out += items
             if (items.size < 200 || page >= 50) break

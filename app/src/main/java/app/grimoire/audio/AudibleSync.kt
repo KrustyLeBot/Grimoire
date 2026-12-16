@@ -96,6 +96,8 @@ class AudibleSync(private val context: Context) {
             .put("product_images", JSONObject().apply { b.cover?.let { put("500", it) } })
             .put("publisher_summary", b.description.orEmpty())
             .put("language", b.language)
+            .put("is_ayce", b.temporary)
+            .apply { b.until?.let { put("customer_rights", JSONObject().put("is_consumable_until", it)) } }
             .apply { b.series?.let { put("series", JSONArray().put(JSONObject().put("title", it))) } }
     }
 }

@@ -85,6 +85,8 @@ def stylesheet(s: Scheme) -> str:
     QLabel#section {{ color: {s.primary}; font-weight: 600; }}
     QLabel#hint {{ color: {s.on_surface_variant}; }}
     QLabel#error {{ color: {s.error}; }}
+    QLabel#owned {{ background: {s.secondary_container}; color: {s.on_secondary_container}; border-radius: 8px; padding: 1px 8px; font-size: 8pt; }}
+    QLabel#borrowed {{ background: {s.primary_container}; color: {s.on_primary_container}; border-radius: 8px; padding: 1px 8px; font-size: 8pt; font-weight: 600; }}
     QFrame#toast {{ background: {s.surface_high}; border: 1px solid {s.outline_variant}; border-radius: 16px; }}
     QFrame#card {{ background: {s.surface_container}; border-radius: 16px; }}
     QFrame#banner {{ background: {s.primary_container}; border-radius: 16px; }}

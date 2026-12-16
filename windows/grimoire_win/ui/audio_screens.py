@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QDateTime, Qt, QUrl
 from PySide6.QtGui import QPixmap
 from PySide6.QtNetwork import QNetworkCookie
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QProgressBar, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 from ..audio import audible
@@ -528,6 +528,7 @@ class AudibleScreen(QWidget):
         self.error: str | None = None
         self.loading = False
         self.filter = ""
+        self.kind = "all"  # all, bought, plus
         self.app.audible_downloads.changed.connect(lambda _a: self.render())
         self.app.data_changed.connect(self.render)
         self.render()
@@ -602,6 +603,20 @@ class AudibleScreen(QWidget):
         search.setPlaceholderText("Filtrer")
         search.textChanged.connect(self._filter)
         self.body.addWidget(search)
+        borrowed = sum(1 for b in self.books if b.temporary)
+        kinds = QHBoxLayout()
+        group = self._kinds = QButtonGroup()
+        for kid, text in (("all", f"Tous ({len(self.books)})"), ("bought", f"Achetés ({len(self.books) - borrowed})"), ("plus", f"Audible Plus ({borrowed})")):
+            c = w.chip(text)
+            c.setChecked(kid == self.kind)
+            c.clicked.connect(lambda _=False, k=kid: self._kind(k))
+            group.addButton(c)
+            kinds.addWidget(c)
+        kinds.addStretch()
+        self.body.addLayout(kinds)
+        if borrowed:
+            self.body.addWidget(w.label("Les livres Audible Plus sont empruntés : ils quittent ton compte si l'abonnement s'arrête ou si "
+                                        "Audible les retire du catalogue. Un fichier déjà téléchargé reste lisible dans Grimoire.", "hint"))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         host = QWidget()
@@ -612,6 +627,11 @@ class AudibleScreen(QWidget):
         search.setFocus()
         search.setCursorPosition(len(self.filter))
 
+    def _kind(self, kind: str) -> None:
+        self.kind = kind
+        w.clear_layout(self.rows)
+        self._fill()
+
     def _filter(self, text: str) -> None:
         self.filter = text
         w.clear_layout(self.rows)
@@ -621,7 +641,8 @@ class AudibleScreen(QWidget):
         q = self.filter.lower().strip()
         known = {i.audio.asin: i for i in self.app.data.library if i.source == audio.SOURCE and i.audio and i.audio.asin}
         located = self.app.audio.located()
-        shown = [b for b in self.books if not q or q in b.title.lower() or any(q in a.lower() for a in b.authors)]
+        shown = [b for b in self.books if (self.kind == "all" or (self.kind == "plus") == b.temporary)
+                 and (not q or q in b.title.lower() or any(q in a.lower() for a in b.authors))]
         if not shown and not self.loading:
             self.rows.addWidget(w.label("Aucun livre dans ce compte Audible." if not q else "Aucun livre ne correspond.", "hint"))
         for b in shown[:300]:
@@ -637,6 +658,8 @@ class AudibleScreen(QWidget):
             col.addWidget(w.label(" · ".join(x for x in (b.authors[0] if b.authors else None,
                                                        f"lu par {b.narrators[0]}" if b.narrators else None,
                                                        audio.duration(b.minutes * 60_000) if b.minutes else None) if x), "hint"))
+            tag = w.label(audible.ownership(b), "borrowed" if b.temporary else "owned", wrap=False)
+            col.addWidget(tag, 0, Qt.AlignmentFlag.AlignLeft)
             d = self.app.audible_downloads.state.get(b.asin)
             if d and not d.done:
                 if d.error:

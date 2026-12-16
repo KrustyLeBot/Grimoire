@@ -2,7 +2,9 @@ package app.grimoire.audio
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -136,6 +138,24 @@ class AudioTest {
         assertEquals(620, b.minutes)
         assertNotNull(b.cover)
         assertEquals(b, Audible.book(AudibleSync.encode(b)).copy(series = b.series))
+        assertFalse(b.temporary)
+    }
+
+    @Test
+    fun boughtOrBorrowed() {
+        val plus = Audible.book(org.json.JSONObject(
+            """{"asin":"B1","title":"Emprunté","is_ayce":true,"customer_rights":{"is_consumable_indefinitely":false,"is_consumable_until":"2027-03-01T00:00:00Z"},
+               "plans":[{"plan_name":"AyceRomance","end_date":"2099-12-31T00:00:00Z"}]}""",
+        ))
+        assertTrue(plus.temporary)
+        assertEquals("2027-03-01", plus.until)
+        assertEquals(plus, Audible.book(AudibleSync.encode(plus)))
+        val rights = Audible.book(org.json.JSONObject("""{"asin":"B2","title":"Sans date","customer_rights":{"is_consumable_indefinitely":false}}"""))
+        assertTrue(rights.temporary)
+        assertNull(rights.until)
+        val bought = Audible.book(org.json.JSONObject("""{"asin":"B3","title":"Acheté","is_ayce":false,"customer_rights":{"is_consumable_indefinitely":true,"is_consumable_until":null}}"""))
+        assertFalse(bought.temporary)
+        assertNull(bought.until)
     }
 
     @Test
