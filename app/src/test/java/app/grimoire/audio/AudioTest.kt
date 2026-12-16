@@ -156,6 +156,10 @@ class AudioTest {
         val bought = Audible.book(org.json.JSONObject("""{"asin":"B3","title":"Acheté","is_ayce":false,"customer_rights":{"is_consumable_indefinitely":true,"is_consumable_until":null}}"""))
         assertFalse(bought.temporary)
         assertNull(bought.until)
+        val bare = Audible.book(org.json.JSONObject("""{"asin":"B4","title":"Sans résumé","publisher_summary":null,"merchandising_summary":null,"subtitle":null}"""))
+        assertNull(bare.description)
+        assertNull(bare.subtitle)
+        assertNull(Audible.book(AudibleSync.encode(bare.copy(description = "null"))).description)
     }
 
     @Test

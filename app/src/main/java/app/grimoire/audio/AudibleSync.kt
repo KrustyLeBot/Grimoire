@@ -150,7 +150,9 @@ class AudibleWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     asin = book.asin, authors = book.authors, narrators = book.narrators,
                     duration = license.duration.takeIf { it > 0 } ?: tags.duration,
                     chapters = license.chapters.ifEmpty { tags.chapters },
-                    description = book.description, series = book.series,
+                    // The library can leave the summary out: the public catalogue has it.
+                    description = book.description ?: Audible.product(book.asin, Audible.locale(account.locale))?.description,
+                    series = book.series,
                 ),
             )
             withContext(Dispatchers.Main) {
