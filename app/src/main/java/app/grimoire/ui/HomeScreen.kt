@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
@@ -206,7 +207,14 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
             LibraryFilter.ALL -> true
             LibraryFilter.DONE -> e.finished
         }
-    }.sortedByDescending { data.progress[it.item.key]?.last?.at ?: it.item.added }
+    }.let { list ->
+        if (vm.librarySortByTitle) list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.item.title })
+        // Last reading first (or the last chapter marked read); never started at the end, newest added first.
+        else list.sortedWith(
+            compareByDescending<Entry> { e -> data.progress[e.item.key]?.let { p -> maxOf(p.last?.at ?: 0L, p.read.values.maxOrNull() ?: 0L) } ?: 0L }
+                .thenByDescending { it.item.added },
+        )
+    }
     // The last thing read, whatever it is (series or book).
     val resume = entries.filter { it.started && !it.finished }
         .mapNotNull { e -> data.progress[e.item.key]?.last?.let { e to it } }
@@ -249,6 +257,11 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                 LibraryFilter.entries.forEach { f ->
                     FilterChip(vm.libraryFilter == f, { vm.libraryFilter = f }, { Text(f.label, maxLines = 1, softWrap = false) })
                 }
+                Spacer(Modifier.width(6.dp))
+                FilterChip(
+                    vm.librarySortByTitle, { vm.toggleLibrarySort() }, { Text("A–Z", maxLines = 1, softWrap = false) },
+                    leadingIcon = { Icon(Icons.Default.SortByAlpha, "Trier par titre", Modifier.size(18.dp)) },
+                )
             }
         }
         if (resume != null) full("resume") { ResumeCard(vm, resume.first.item, resume.second) }
@@ -275,7 +288,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                     title = item.title, cover = item.cover ?: vm.app.audio.localCover(item.slug), source = item.source,
                     badge = "\uD83C\uDFA7",
                     subtitle = if (item.slug in located) state else "$state · pas sur l'appareil", progress = e.progress,
-                    selected = vm.isSide(item.source, item.slug),
+                    selected = vm.isSide(item.source, item.slug), fresh = !e.started,
                     onClick = { vm.openDetail(Screen.Audiobook(item.slug)) },
                 )
             } else if (item.source == Books.SOURCE) {
@@ -287,7 +300,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                 SeriesCell(
                     title = item.title, cover = item.cover ?: vm.app.books.localCover(item.slug), source = item.source,
                     subtitle = if (item.slug in books) state else "$state · fichier absent", progress = e.progress,
-                    selected = vm.isSide(item.source, item.slug),
+                    selected = vm.isSide(item.source, item.slug), fresh = !e.started,
                     onClick = { vm.openDetail(Screen.Book(item.slug)) },
                 )
             } else {
@@ -301,7 +314,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
                         else -> "Pas commencé"
                     },
                     progress = e.progress, enabled = online || offline,
-                    selected = vm.isSide(item.source, item.slug),
+                    selected = vm.isSide(item.source, item.slug), fresh = !e.started,
                     onClick = { vm.openDetail(Screen.Series(item.source, item.slug, item.title, item.cover)) },
                 )
             }

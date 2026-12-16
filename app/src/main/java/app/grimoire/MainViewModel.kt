@@ -129,6 +129,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- library view ----
     var libraryFilter by mutableStateOf(LibraryFilter.READING)
+    /** Library order: by last reading (not started last), or by title. Kept on the device. */
+    var librarySortByTitle by mutableStateOf(app.settings.librarySortByTitle)
+        private set
+    fun toggleLibrarySort() { librarySortByTitle = !librarySortByTitle; app.settings.librarySortByTitle = librarySortByTitle }
 
     /** Another tab of the home screen: the series or book shown beside the list belonged to the old one. */
     fun selectTab(t: Tab) {

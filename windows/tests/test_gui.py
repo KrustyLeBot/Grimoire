@@ -41,6 +41,12 @@ def test_library_shows_series_and_books(window):
     assert titles() == {"Solo Leveling", "Le Petit Prince"}  # "En cours": every kind, started or not
     assert lib.resume.isVisibleTo(lib)
     assert lib.resume_title.text() == "Solo Leveling · Chapitre 2"  # chapter 1 was read to its end
+    cells = lambda: [lib.grid.model_.item(i).data(0x0100) for i in range(lib.grid.count())]  # noqa: E731
+    # Last reading first, never started at the end (though added later), tagged « Nouveau ».
+    assert [(c.title, c.fresh) for c in cells()] == [("Solo Leveling", False), ("Le Petit Prince", True)]
+    lib.sort_title.setChecked(True)
+    assert [c.title for c in cells()] == ["Le Petit Prince", "Solo Leveling"]
+    lib.sort_title.setChecked(False)
     lib._filter("done")
     assert titles() == set()
     lib._filter("all")

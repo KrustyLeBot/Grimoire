@@ -41,6 +41,11 @@ class Settings(context: Context) {
         get() = prefs.getFloat("menu_button_y", 1f)
         set(v) = prefs.edit().putFloat("menu_button_y", v).apply()
 
+    /** The library listed by title (A–Z) rather than by last reading. */
+    var librarySortByTitle: Boolean
+        get() = prefs.getBoolean("library_sort_title", false)
+        set(v) = prefs.edit().putBoolean("library_sort_title", v).apply()
+
     /** Page colours of the book reader ([app.grimoire.book.BookTheme]); "auto" follows the app. */
     var bookTheme: String
         get() = prefs.getString("book_theme", "auto") ?: "auto"

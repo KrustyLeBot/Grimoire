@@ -60,7 +60,8 @@ fun Cover(url: String?, source: String, modifier: Modifier = Modifier) {
 /**
  * One series in a grid: cover with an optional badge (unread count, rank), title and [subtitle]
  * below it, and the reading [progress] (0–1) as a thin bar. [enabled] false greys it out (offline
- * and nothing downloaded); [selected] rings it (the series shown next to the grid).
+ * and nothing downloaded); [selected] rings it (the series shown next to the grid); [fresh] tags it
+ * « Nouveau » (in the library: not started yet).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,6 +74,7 @@ fun SeriesCell(
     enabled: Boolean = true,
     progress: Float? = null,
     selected: Boolean = false,
+    fresh: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -83,6 +85,12 @@ fun SeriesCell(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.7f).clip(MaterialTheme.shapes.small)) {
             Cover(cover, source, Modifier.matchParentSize())
+            if (fresh) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
+                    shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+                ) { Text("Nouveau", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)) }
+            }
             if (badge != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
