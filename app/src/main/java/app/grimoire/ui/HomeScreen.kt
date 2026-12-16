@@ -202,8 +202,7 @@ private fun LibraryTab(vm: MainViewModel, online: Boolean) {
     }
     val shown = entries.filter { e ->
         when (vm.libraryFilter) {
-            LibraryFilter.READING -> e.started && !e.finished
-            LibraryFilter.UNREAD -> !e.started
+            LibraryFilter.READING -> !e.finished
             LibraryFilter.ALL -> true
             LibraryFilter.DONE -> e.finished
         }

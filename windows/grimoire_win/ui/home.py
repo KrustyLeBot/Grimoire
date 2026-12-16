@@ -14,7 +14,8 @@ from ..sources.source import CHAPTER_RANGES, FilterSpec, SearchFilters, has_adde
 from . import widgets as w
 
 FEEDS = (("popular", "Populaires"), ("latest", "Nouveaux chapitres"), ("added", "Ajouts récents"))
-FILTERS = (("reading", "En cours"), ("unread", "Non lus"), ("all", "Toutes"), ("done", "Terminées"))
+# "En cours" = everything not finished, started or not ("Non lus" was merged into it).
+FILTERS = (("reading", "En cours"), ("all", "Toutes"), ("done", "Terminées"))
 NARROW = 640  # below, the rail becomes a bar at the bottom
 SIDE_MIN = 1280  # from this window width, a series opens next to the home screen
 SIDE_W = 460
@@ -276,7 +277,7 @@ class LibraryTab(QWidget):
         data = self.app.data
         present = self.app.books.present()
         entries = self.entries()
-        keep = {"reading": lambda e: e[2] and not e[3], "unread": lambda e: not e[2], "all": lambda e: True,
+        keep = {"reading": lambda e: not e[3], "all": lambda e: True,
                 "done": lambda e: e[3]}[self.filter]
         rows = sorted((e for e in entries if keep(e)), key=lambda e: -(e[5].last.at if e[5].last else e[0].added))
 
