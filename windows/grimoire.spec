@@ -9,10 +9,11 @@ QT_LIBS = {
     "Core", "Gui", "Widgets", "Network", "Svg", "OpenGL", "OpenGLWidgets", "PrintSupport", "Positioning",
     "Qml", "QmlMeta", "QmlModels", "QmlWorkerScript", "Quick", "QuickWidgets", "WebChannel",
     "WebEngineCore", "WebEngineWidgets",
+    "Multimedia",  # the audiobook player (its FFmpeg backend plays m4b, mp3…)
     "DBus", "XcbQpa", "WaylandClient", "EglFSDeviceIntegration",  # Linux only, for local runs
 }
-# Qt plugins: the platform, the image formats of covers and pages, TLS and network state.
-PLUGINS = {"platforms", "imageformats", "iconengines", "tls", "networkinformation", "platformthemes",
+# Qt plugins: the platform, the image formats of covers and pages, TLS and network state, audio playback.
+PLUGINS = {"multimedia", "platforms", "imageformats", "iconengines", "tls", "networkinformation", "platformthemes",
            "xcbglintegrations", "egldeviceintegrations", "generic", "platforminputcontexts"}
 IMAGE_FORMATS = ("qjpeg", "qgif", "qico", "qwebp", "qsvg")
 LANGUAGES = ("fr", "en", "en-US")

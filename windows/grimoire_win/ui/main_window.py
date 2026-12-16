@@ -5,7 +5,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QFileSystemWatcher, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from ..controller import Controller
 from ..services import updater
@@ -22,6 +23,8 @@ from .settings_screen import SettingsScreen
 from .sources_screen import SourceEditScreen, SourcesScreen
 from .update_toast import UpdateToast
 from .web import WebScreen
+from . import audio_screens
+from ..audio import store as audio_store
 
 EPUB_FILTER = "Livres EPUB (*.epub);;Tous les fichiers (*)"
 
@@ -48,7 +51,15 @@ class MainWindow(QMainWindow):
         self.resize(1200, 820)
         self.setAcceptDrops(True)
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
+        central = QWidget()
+        column = QVBoxLayout(central)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.stack, 1)
+        # The audiobook playing stays at the bottom whatever the screen.
+        self.player_bar = audio_screens.PlayerBar(self)
+        column.addWidget(self.player_bar)
+        self.setCentralWidget(central)
         self.home = HomeScreen(self)
         self.stack.addWidget(self.home)
 
@@ -137,6 +148,26 @@ class MainWindow(QMainWindow):
         else:
             self.open(BookScreen(self, book_id))
 
+    def show_audiobook(self, book_id: str) -> None:
+        """Like a book: next to the grid on a wide window, over it otherwise."""
+        if self.stack.currentWidget() is self.home and self.home.wide():
+            self.home.show_side(audio_screens.AudiobookScreen(self, book_id))
+        else:
+            self.open(audio_screens.AudiobookScreen(self, book_id))
+
+    def show_audible(self) -> None:
+        self.home.close_side()
+        self.open(audio_screens.AudibleScreen(self))
+
+    def pick_audio(self) -> None:
+        folder = self.app.audio.folder
+        path, _ = QFileDialog.getOpenFileName(self, "Ajouter un livre audio", str(folder if folder.is_dir() else Path.home()),
+                                              audio_store.FILE_FILTER)
+        if path:
+            book_id = audio_screens.import_file(self, Path(path))
+            if book_id:
+                self.show_audiobook(book_id)
+
     def show_book_reader(self, book_id: str) -> None:
         self.open(BookReaderScreen(self, book_id))
 
@@ -184,6 +215,10 @@ class MainWindow(QMainWindow):
         for p in paths:
             if p.lower().startswith(("http://", "https://")):
                 self.ctrl.download_book(p)
+            elif Path(p).is_file() and Path(p).suffix.lower() in audio_store.EXTENSIONS:
+                book_id = audio_screens.import_file(self, Path(p))
+                if book_id:
+                    self.show_audiobook(book_id)
             elif Path(p).is_file():
                 files.append(Path(p))
         if files:
@@ -304,6 +339,7 @@ class MainWindow(QMainWindow):
         current = self.stack.currentWidget()
         if hasattr(current, "closing"):
             current.closing()
+        self.app.player.save(persist=True)
         self.app.store.flush()
         self.app.config.geometry = self.saveGeometry()
         super().closeEvent(e)

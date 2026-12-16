@@ -45,6 +45,33 @@ object Ops {
         d.withProgress(key) { it.copy(last = LastRead(index.toString(), title, permille, count, now, overall)) }
     }
 
+    /** An audiobook: a new one, or what is known of one already there (its id, its progress kept). */
+    fun addAudiobook(item: LibraryItem): (AppData) -> AppData = { d ->
+        if (d.library.none { it.key == item.key }) d.copy(library = d.library + item)
+        else d.copy(library = d.library.map { if (it.key == item.key) merge(it, item) else it })
+    }
+
+    private fun merge(old: LibraryItem, new: LibraryItem): LibraryItem {
+        val a = old.audio ?: AudioInfo()
+        val b = new.audio ?: AudioInfo()
+        return old.copy(
+            title = new.title.ifBlank { old.title }, cover = new.cover ?: old.cover,
+            audio = AudioInfo(
+                asin = b.asin ?: a.asin,
+                authors = b.authors.ifEmpty { a.authors }, narrators = b.narrators.ifEmpty { a.narrators },
+                duration = if (b.duration > 0) b.duration else a.duration,
+                chapters = b.chapters.ifEmpty { a.chapters },
+                description = b.description ?: a.description, series = b.series ?: a.series,
+            ),
+        )
+    }
+
+    /** Where listening stopped: [chapter] index, position and length in seconds, and in thousandths of the book. */
+    fun audioPosition(key: String, chapter: Int, chapterTitle: String, position: Int, duration: Int, now: Long = System.currentTimeMillis()): (AppData) -> AppData = { d ->
+        val permille = if (duration > 0) (position * 1000L / duration).toInt().coerceIn(0, 1000) else 0
+        d.withProgress(key) { it.copy(last = LastRead(chapter.toString(), chapterTitle, position, duration, now, permille)) }
+    }
+
     fun removeFromLibrary(key: String): (AppData) -> AppData = { d -> d.copy(library = d.library.filterNot { it.key == key }) }
 
     private fun AppData.withProgress(key: String, change: (SeriesProgress) -> SeriesProgress) =

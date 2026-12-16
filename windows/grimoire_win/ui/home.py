@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLineEdit, QMenu, QProgressBar, QScrollArea,
                                QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
+from ..audio import store as audio
 from ..books import store as books
 from ..services.async_util import run_async
 from ..services.lister import Lister
@@ -183,7 +184,8 @@ class LibraryTab(QWidget):
         header.addWidget(w.display("Bibliothèque"), 1)
         self.refresh = w.tool("refresh", "Chercher les nouveaux chapitres", lambda: self.ctrl.refresh_library(force=True))
         header.addWidget(self.refresh)
-        header.addWidget(w.tool("add", "Ajouter un livre (EPUB)", window.pick_book))
+        self.add_button = w.tool("add", "Ajouter un livre", self._add_menu)
+        header.addWidget(self.add_button)
         layout.addLayout(header)
 
         self.filter = "reading"
@@ -232,6 +234,13 @@ class LibraryTab(QWidget):
     def shown(self) -> None:
         self.reload()
 
+    def _add_menu(self) -> None:
+        menu = QMenu(self)
+        menu.addAction("Livre (EPUB)", self.window.pick_book)
+        menu.addAction("Livre audio (fichier)", self.window.pick_audio)
+        menu.addAction("Depuis Audible", self.window.show_audible)
+        menu.exec(self.add_button.mapToGlobal(self.add_button.rect().bottomLeft()))
+
     def mark_selected(self, key: str | None) -> None:
         self._selected = key
         self.reload()
@@ -246,7 +255,11 @@ class LibraryTab(QWidget):
         out = []
         for item in data.library:
             p = data.progress_of(item.key)
-            if item.source == books.SOURCE:
+            if item.source == audio.SOURCE:
+                read = audio.READ in p.read_ids
+                progress = 1.0 if read else (audio.percent(p.last) / 100 if p.last else None)
+                out.append((item, 0 if read else 1, read or p.last is not None, read, progress, p))
+            elif item.source == books.SOURCE:
                 read = books.READ in p.read_ids
                 progress = 1.0 if read else (books.percent(p.last) / 100 if p.last else None)
                 out.append((item, 0 if read else 1, read or p.last is not None, read, progress, p))
@@ -273,12 +286,14 @@ class LibraryTab(QWidget):
         self.resume.setVisible(last is not None)
         if last:
             item, p = last[0], last[5]
-            is_book = item.source == books.SOURCE
+            is_audio = item.source == audio.SOURCE
+            is_book = item.source == books.SOURCE or is_audio
             nxt = None if is_book else self._next_after(item, p)
             self.resume_title.setText(item.title if is_book else f"{item.title} · {nxt.name if nxt else p.last.chapter_name}")
             if is_book:
-                self.resume_bar.setValue(books.percent(p.last))
-                self.resume_page.setText(f"{books.percent(p.last)} %")
+                pct = audio.percent(p.last) if is_audio else books.percent(p.last)
+                self.resume_bar.setValue(pct)
+                self.resume_page.setText(f"{pct} %")
             elif nxt is not None:
                 self.resume_bar.setValue(0)
                 self.resume_page.setText("chapitre suivant")
@@ -287,8 +302,16 @@ class LibraryTab(QWidget):
                 self.resume_page.setText(f"page {p.last.page + 1} / {p.last.pages}" if p.last.pages else "")
 
         cells = []
+        located = self.app.audio.located()
         for item, unread, started, finished, progress, p in rows:
-            if item.source == books.SOURCE:
+            if item.source == audio.SOURCE:
+                a = item.audio
+                state = ("Écouté" if finished else f"{audio.percent(p.last)} %" if p.last
+                         else audio.duration(a.duration) if a and a.duration else "Pas commencé")
+                cells.append(w.Cell(item.key, item.title, item.cover or self.app.audio.local_cover(item.slug), item.source,
+                                    state if item.slug in located else f"{state} · pas sur l'ordinateur", "🎧", payload=item,
+                                    progress=progress, selected=item.key == self._selected))
+            elif item.source == books.SOURCE:
                 state = "Lu" if finished else f"{books.percent(p.last)} %" if p.last else "Pas commencé"
                 cells.append(w.Cell(item.key, item.title, item.cover or self.app.books.local_cover(item.slug), item.source,
                                     state if item.slug in present else f"{state} · fichier absent", payload=item,
@@ -304,7 +327,7 @@ class LibraryTab(QWidget):
         self.grid.set_cells(cells, keep_scroll=keep_scroll)
         self.empty.setVisible(not cells)
         self.empty.setText("Ta bibliothèque est vide.\nTrouve une série dans Découvrir ou Recherche : elle arrive ici dès que tu la lis.\n"
-                           "Pour un livre, ouvre un fichier EPUB avec Grimoire ou touche +." if not data.library
+                           "Pour un livre ou un livre audio, touche + (EPUB, fichier audio ou Audible)." if not data.library
                            else f"Rien dans « {dict(FILTERS)[self.filter]} ».")
 
     def _resume(self) -> None:
@@ -312,6 +335,10 @@ class LibraryTab(QWidget):
         if not e:
             return
         item, p = e[0], e[5]
+        if item.source == audio.SOURCE:
+            from .audio_screens import play
+            play(self.window, item.slug)
+            return
         if item.source == books.SOURCE:
             self.window.show_book_reader(item.slug)
             return
@@ -331,7 +358,9 @@ class LibraryTab(QWidget):
 
     def _open(self, cell: w.Cell) -> None:
         item = cell.payload
-        if item.source == books.SOURCE:
+        if item.source == audio.SOURCE:
+            self.window.show_audiobook(item.slug)
+        elif item.source == books.SOURCE:
             self.window.show_book(item.slug)
         else:
             self.window.show_series(item.source, item.slug, item.title, item.cover)

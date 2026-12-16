@@ -44,7 +44,8 @@ class HistoryScreen(QWidget):
             source, slug = key.split(":", 1)
             item = data.item(key)
             title = item.title if item else (self.app.cache.load(source, slug).title if self.app.cache.load(source, slug) else slug)
-            where = f"{last.chapter_name} · {books.percent(last)} %" if source == books.SOURCE else \
+            where = f"{last.chapter_name} · {(last.overall or 0) // 10} % écouté" if source == "audio" else \
+                f"{last.chapter_name} · {books.percent(last)} %" if source == books.SOURCE else \
                 f"{last.chapter_name} · page {last.page + 1}" + (f" / {last.pages}" if last.pages else "")
             row = QListWidgetItem(f"{title}   —   {where}")
             row.setSizeHint(QSize(0, 34))
@@ -56,6 +57,9 @@ class HistoryScreen(QWidget):
         if not target:
             return
         source, slug, chapter = target
+        if source == "audio":
+            self.window.show_audiobook(slug)
+            return
         if source == books.SOURCE:
             if slug in self.app.books.present():
                 self.window.show_book_reader(slug)

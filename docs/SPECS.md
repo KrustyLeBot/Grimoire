@@ -201,3 +201,41 @@ nothing and fails. The app updates itself from that release (suite kit).
   section's name. A part with no entry of its own (notes after a chapter) counts as the chapter
   before it. The bottom bar shows the progress in the whole book ("x % du livre").
 
+
+## 9. Audiobooks
+
+- **Library item**: source `audio`, kind `audiobook`, id `asin-<ASIN>` (Audible) or `a-<hash of title|first
+  author>`. Its `audio` object is synced: `{asin, authors, narrators, duration (ms), chapters: [{title, start
+  (ms)}], description, series}`, so every device shows the book before having its file.
+- **Files are never synced.** Each device keeps, privately, book id → its file (`audio-paths.json`; Android: a
+  `file://` path when the file is on the phone's storage, else a content uri with a persisted permission).
+  Playing a book with no known file looks in the device's audiobooks folder (setting; Android
+  `Audiobooks`, Windows `Musique/Livres audio`) for `<Titre - Auteur>.<ext>` or a file whose tags carry its
+  ASIN (or give its id), then asks for the file once.
+- **Import**: tags of MP4 (`ilst`: ©nam, ©ART/aART, ©nrt/©wrt, desc/ldes, covr, CDEK/ASIN; length from
+  `mvhd`; chapters from Nero `chpl` or the QuickTime chapter track) or MP3 (ID3v2.3/2.4: TIT2, TPE1,
+  TCOM, COMM, APIC, TLEN, CHAP). A file with the ASIN of a library book is that book. Right after an
+  import the public catalogue (`api.audible.<tld>/1.0/catalog/products`, no account) is asked by ASIN, or
+  by title and author (first result with the same title); « Chercher sur Audible » on the book's page
+  lets the user pick. The catalogue gives title, cover, people, summary, series; chapters and length stay
+  the file's.
+- **Progress** (`progress.json`, key `audio:<id>`): `last.chapter` = chapter index, `last.name` its title,
+  `last.page` = position in seconds, `last.pages` = length in seconds, `last.overall` = thousandths;
+  `read` holds `book` once listened to the end (or marked by hand). Saved in memory every 10 s while
+  playing, to the file every minute, on pause and when leaving.
+- **Audible** (after Libation / mkb79's `audible`): the device registers like the iPhone app — Amazon
+  sign-in page (`/ap/signin`, PKCE, `openid.oa2.client_id=device:<hex(serial#A2CZJZGLK2JJVM)>`) in a
+  WebView, the code read from the `/ap/maplanding` redirect, then `POST api.amazon.<tld>/auth/register`
+  → adp token, device RSA key, customer id. Kept privately on the device (`audible.json`), never synced;
+  « Déconnecter » deregisters. Requests are signed (`x-adp-token`, `x-adp-alg: SHA256withRSA:1.0`,
+  `x-adp-signature: <base64 sig of "METHOD\npath?query\ndate\nbody\nadp_token">:<date>`). Library:
+  `GET /1.0/library`. Download: `POST /1.0/content/<asin>/licenserequest` (`Mpeg`/`Adrm`, High) → offline
+  URL, chapters, and the voucher: AES-128-CBC under SHA-256(device type + serial + customer id + ASIN)
+  (key = first 16 bytes, iv = last 16) → the book's key and iv. The AAXC is downloaded next to its final
+  name (`.<name>.aaxc.part`), decrypted in place (each audio sample AES-CBC with key/iv, the last
+  incomplete block clear; `aavd` → `mp4a`; `ftyp` → `M4A ` for ExoPlayer), then renamed
+  `<Titre - Auteur>.m4b`.
+- **Player**: Android — Media3 ExoPlayer in a `MediaSessionService` (notification, lock screen, headset,
+  audio focus, pause when unplugged), a mini player above the navigation, a full player (chapter slider,
+  chapters sheet, speed 0.75–2.5, sleep timer). Windows — Qt Multimedia (FFmpeg), a bar at the bottom of
+  the window with the same controls.

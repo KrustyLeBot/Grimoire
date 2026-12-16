@@ -2,7 +2,7 @@ package app.grimoire.source
 
 /** How chapters of a series are best read: the reader's default mode follows it. */
 enum class Kind(val raw: String) {
-    MANGA("manga"), WEBTOON("webtoon"), NOVEL("novel");
+    MANGA("manga"), WEBTOON("webtoon"), NOVEL("novel"), AUDIOBOOK("audiobook");
 
     companion object {
         fun of(raw: String?) = entries.firstOrNull { it.raw == raw } ?: WEBTOON

@@ -5,7 +5,7 @@ import time
 from dataclasses import replace
 from typing import Callable, Iterable
 
-from .model import (AppData, ChapterInfo, LastRead, LibraryItem, SeriesDetails, SeriesProgress, SourceConfig,
+from .model import (AppData, AudioInfo, ChapterInfo, LastRead, LibraryItem, SeriesDetails, SeriesProgress, SourceConfig,
                     series_key)
 
 Op = Callable[[AppData], AppData]
@@ -71,6 +71,31 @@ def book_position(key: str, index: int, title: str, permille: int, count: int, o
                   now: int | None = None) -> Op:
     return lambda d: _with_progress(d, key, lambda p: replace(
         p, last=LastRead(str(index), title, permille, count, now or now_ms(), overall)))
+
+
+def _merge_audio(old: LibraryItem, new: LibraryItem) -> LibraryItem:
+    a = old.audio or AudioInfo()
+    b = new.audio or AudioInfo()
+    return replace(old, title=new.title or old.title, cover=new.cover or old.cover, audio=AudioInfo(
+        asin=b.asin or a.asin, authors=b.authors or a.authors, narrators=b.narrators or a.narrators,
+        duration=b.duration if b.duration > 0 else a.duration, chapters=b.chapters or a.chapters,
+        description=b.description or a.description, series=b.series or a.series))
+
+
+def add_audiobook(item: LibraryItem) -> Op:
+    """An audiobook: a new one, or what is known of one already there (its id and progress kept)."""
+    def op(d: AppData) -> AppData:
+        if not d.item(item.key):
+            return replace(d, library=d.library + (item,))
+        return replace(d, library=tuple(_merge_audio(i, item) if i.key == item.key else i for i in d.library))
+    return op
+
+
+def audio_position(key: str, chapter: int, chapter_title: str, position: int, duration: int, now: int | None = None) -> Op:
+    """Where listening stopped: chapter index, position and length in seconds, thousandths of the book."""
+    permille = max(0, min(1000, position * 1000 // duration)) if duration > 0 else 0
+    return lambda d: _with_progress(d, key, lambda p: replace(
+        p, last=LastRead(str(chapter), chapter_title, position, duration, now or now_ms(), permille)))
 
 
 def remove_from_library(key: str) -> Op:

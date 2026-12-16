@@ -42,3 +42,6 @@ class Config:
     # Page colours of the book reader (auto, light, dark, paper), apart from the app's theme.
     book_theme = property(lambda self: str(self._get("book_theme", "auto")), lambda self, v: self._set("book_theme", v))
     library_checked_at = property(lambda self: self._get("library_checked_at", 0), lambda self, v: self._set("library_checked_at", int(v)))
+    # Audiobooks: the folder of this computer where Audible downloads go and files are looked for, and the speed.
+    audio_folder = property(lambda self: str(self._get("audio_folder", "")), lambda self, v: self._set("audio_folder", str(v)))
+    audio_speed = property(lambda self: float(self._get("audio_speed", "1.0") or 1.0), lambda self, v: self._set("audio_speed", str(v)))

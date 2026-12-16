@@ -33,6 +33,10 @@ import app.grimoire.book.BookTheme
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
 import app.grimoire.MainViewModel
+import android.os.Environment
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import app.grimoire.Screen
 import app.grimoire.suite.AboutSettings
 import app.grimoire.suite.ConfirmDialog
@@ -61,6 +65,17 @@ fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
     var bookBytes by remember { mutableLongStateOf(0L) }
     LaunchedEffect(presentBooks) { bookBytes = withContext(Dispatchers.IO) { vm.app.books.sizeBytes() } }
     var bookTheme by remember { mutableStateOf(BookTheme.of(settings.bookTheme)) }
+    var audioFolder by remember { mutableStateOf(vm.app.audio.folder.path) }
+    val audible by vm.app.audible.account.collectAsState()
+    // A folder of the phone's storage (all files access is granted): kept as its path.
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val doc = uri?.let { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
+        if (doc != null && doc.startsWith("primary:")) {
+            val folder = java.io.File(Environment.getExternalStorageDirectory(), doc.removePrefix("primary:"))
+            vm.app.audio.folder = folder
+            audioFolder = folder.path
+        } else if (doc != null) vm.show("Choisis un dossier de la mémoire interne")
+    }
 
     Scaffold(topBar = { SuiteTopBar("Paramètres", onBack = if (embedded) null else ({ vm.back() })) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -109,11 +124,22 @@ fun SettingsScreen(vm: MainViewModel, embedded: Boolean = false) {
                 SettingsHint("Les infos des livres (couverture, auteurs, résumé) viennent d'Open Library et du catalogue de la BnF, d'après l'ISBN. Un livre non reconnu se retrouve en saisissant son ISBN sur sa page.")
             }
 
+            SectionTitle("Livres audio")
+            SettingsCard {
+                Text("Dossier : $audioFolder", fontWeight = FontWeight.SemiBold)
+                SettingsHint(
+                    "Sur cet appareil seulement : les livres d'Audible y sont téléchargés, et Grimoire y cherche le fichier d'un livre avant de te le demander. " +
+                        "Les fichiers audio ne sont jamais synchronisés ; ta progression l'est.",
+                )
+                OutlinedButton(onClick = { pickFolder.launch(null) }) { Text("Changer de dossier") }
+                OutlinedButton(onClick = { vm.open(Screen.Audible) }) { Text(if (audible != null) "Bibliothèque Audible" else "Connecter Audible") }
+            }
+
             SyncSettings(vm.store.syncPath)
             UpdateSettings(vm.updates)
             AboutSettings(
                 "Grimoire",
-                "Lecture de mangas et webtoons depuis des sources, comme Mihon. Bibliothèque et lectures synchronisées, téléchargements hors ligne.",
+                "Lecture de mangas et webtoons depuis des sources, comme Mihon, de livres EPUB et de livres audio (Audible). Bibliothèque et lectures synchronisées, téléchargements hors ligne.",
             )
             Spacer(Modifier.height(32.dp))
         }

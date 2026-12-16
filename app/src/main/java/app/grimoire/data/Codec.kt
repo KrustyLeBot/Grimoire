@@ -58,6 +58,7 @@ object Codec {
                 .apply { if (i.page != null) put("page", i.page) }
                 .apply { if (i.file != null) put("file", i.file) }
                 .apply { if (i.isbn != null) put("isbn", i.isbn) }
+                .apply { if (i.audio != null) put("audio", audio(i.audio)) }
         }),
     ).toString(2)
 
@@ -70,8 +71,29 @@ object Codec {
             page = o.optString("page").ifBlank { null },
             file = o.optString("file").ifBlank { null },
             isbn = o.optString("isbn").ifBlank { null },
+            audio = o.optJSONObject("audio")?.let(::audio),
         )
     }
+
+    private fun audio(a: AudioInfo): JSONObject = JSONObject()
+        .apply { if (a.asin != null) put("asin", a.asin) }
+        .put("authors", JSONArray(a.authors)).put("narrators", JSONArray(a.narrators))
+        .put("duration", a.duration)
+        .put("chapters", JSONArray(a.chapters.map { JSONObject().put("title", it.title).put("start", it.start) }))
+        .apply { if (a.description != null) put("description", a.description) }
+        .apply { if (a.series != null) put("series", a.series) }
+
+    private fun audio(o: JSONObject) = AudioInfo(
+        asin = o.optString("asin").ifBlank { null },
+        authors = strings(o.optJSONArray("authors")),
+        narrators = strings(o.optJSONArray("narrators")),
+        duration = o.optLong("duration"),
+        chapters = objects(o.optJSONArray("chapters")).map { AudioChapter(it.optString("title"), it.optLong("start")) },
+        description = o.optString("description").ifBlank { null },
+        series = o.optString("series").ifBlank { null },
+    )
+
+    private fun strings(arr: JSONArray?): List<String> = List(arr?.length() ?: 0) { arr!!.getString(it) }
 
     fun progress(map: Map<String, SeriesProgress>): String {
         val series = JSONObject()
