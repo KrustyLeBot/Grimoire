@@ -130,6 +130,11 @@ def mark_unread(key: str, chapter_ids: Iterable[str]) -> Op:
     return lambda d: _with_progress(d, key, lambda p: replace(p, read=tuple((k, v) for k, v in p.read if k not in ids)))
 
 
+def reset_reading(key: str) -> Op:
+    """Back to « not started »: no read marks, no position; the reading mode stays."""
+    return lambda d: _with_progress(d, key, lambda p: replace(p, read=(), last=None, pages=()))
+
+
 def set_mode(key: str, mode: str) -> Op:
     return lambda d: _with_progress(d, key, lambda p: replace(p, mode=mode))
 

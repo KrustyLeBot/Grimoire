@@ -304,6 +304,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markUnread(source: String, slug: String, ids: Collection<String>) = store.update(op = Ops.markUnread(seriesKey(source, slug), ids))
 
+    fun resetReading(source: String, slug: String) = store.update(op = Ops.resetReading(seriesKey(source, slug)))
+
     fun download(source: String, slug: String, chapters: List<ChapterInfo>) {
         app.downloads.enqueue(source, slug, chapters, app.settings.wifiOnlyDownloads)
         show(if (chapters.size == 1) "Téléchargement ajouté" else "${chapters.size} chapitres à télécharger")

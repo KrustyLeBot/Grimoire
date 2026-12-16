@@ -79,6 +79,10 @@ def test_read_marks():
     assert d.progress_of("k").read_ids == {"1": 7, "2": 7}
     d = ops.mark_unread("k", ["1"])(d)
     assert d.progress_of("k").read_ids == {"2": 7}
+    d = ops.set_mode("k", "webtoon")(d)
+    d = ops.reset_reading("k")(d)
+    p = d.progress_of("k")
+    assert not p.read and p.last is None and not p.pages and p.mode == "webtoon"
 
 
 def test_web_search_url():

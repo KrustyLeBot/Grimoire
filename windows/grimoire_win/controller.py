@@ -136,6 +136,9 @@ class Controller(QObject):
     def mark_unread(self, source: str, slug: str, ids) -> None:
         self.app.store.update(_ops.mark_unread(series_key(source, slug), list(ids)))
 
+    def reset_reading(self, source: str, slug: str) -> None:
+        self.app.store.update(_ops.reset_reading(series_key(source, slug)))
+
     def next_to_read(self, source: str, details: SeriesDetails) -> ChapterInfo | None:
         p = self.progress(series_key(source, details.slug))
         readable = sorted((c for c in details.chapters if not c.locked), key=lambda c: c.number)
