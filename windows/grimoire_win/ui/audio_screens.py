@@ -341,6 +341,7 @@ class AudiobookScreen(QWidget):
             menu.addAction("Marquer comme non écouté", lambda: self.ctrl.mark_unread(audio.SOURCE, self.book_id, [audio.READ]))
         else:
             menu.addAction("Marquer comme écouté", lambda: self.ctrl.mark_read(audio.SOURCE, self.book_id, [audio.READ]))
+        menu.addAction("Réinitialiser l'écoute", self._reset)
         menu.addAction("Chercher les infos sur Audible", self._search)
         has = self.book_id in self.app.audio.located()
         menu.addAction("Changer de fichier" if has else "Choisir le fichier", lambda: locate(self.window, self.book_id))
@@ -360,6 +361,13 @@ class AudiobookScreen(QWidget):
         ok = self.app.audio.delete_file(self.book_id)
         self.app.notice.emit("Fichier supprimé de cet ordinateur" if ok else "Le fichier n'a pas pu être supprimé")
         self.render()
+
+    def _reset(self) -> None:
+        if QMessageBox.question(self, "Réinitialiser l'écoute ?", "Le livre redevient non écouté et la position d'écoute est oubliée.") != QMessageBox.StandardButton.Yes:
+            return
+        if self.app.player.state.id == self.book_id:
+            self.app.player.stop()  # or its next save would bring the position back
+        self.ctrl.reset_reading(audio.SOURCE, self.book_id)
 
     def _forget(self) -> None:
         if self.app.player.state.id == self.book_id:

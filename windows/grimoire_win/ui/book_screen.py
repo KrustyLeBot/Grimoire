@@ -176,12 +176,17 @@ class BookScreen(QWidget):
             menu.addAction("Marquer comme non lu", lambda: self.ctrl.mark_unread(books.SOURCE, self.book_id, [books.READ]))
         else:
             menu.addAction("Marquer comme lu", lambda: self.ctrl.mark_read(books.SOURCE, self.book_id, [books.READ]))
+        menu.addAction("Réinitialiser la lecture", self._reset)
         item = self.app.data.item(self.key)
         menu.addAction("Changer l'ISBN" if item and item.isbn else "Saisir l'ISBN", self._ask_isbn)
         if self.book_id in self.app.books.present():
             menu.addAction("Supprimer le fichier", self._delete_file)
         menu.addAction("Retirer de la bibliothèque", self._remove)
         menu.exec(self.cursor().pos())
+
+    def _reset(self) -> None:
+        if QMessageBox.question(self, "Réinitialiser la lecture ?", "Le livre redevient non lu et la position de lecture est oubliée.") == QMessageBox.StandardButton.Yes:
+            self.ctrl.reset_reading(books.SOURCE, self.book_id)
 
     def _delete_file(self) -> None:
         if QMessageBox.question(self, "Supprimer le fichier ?", "Il est supprimé du dossier Grimoire, donc de tous tes appareils. "
