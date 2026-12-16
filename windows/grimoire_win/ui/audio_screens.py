@@ -289,9 +289,17 @@ class AudiobookScreen(QWidget):
             banner.action("Choisir le fichier", lambda: locate(self.window, self.book_id))
             self.body.addWidget(banner)
         else:
+            row = QHBoxLayout()
             lab = w.label(f"Fichier : {path}", "hint")
             lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.body.addWidget(lab)
+            row.addWidget(lab, 1)
+            row.addWidget(w.tool("delete", "Supprimer le fichier de cet ordinateur", self._delete_file))
+            self.body.addLayout(row)
+            if read:
+                banner = w.Banner("Écouté jusqu'au bout. Tu peux supprimer le fichier de cet ordinateur pour libérer de la place ; "
+                                  "le livre reste dans ta bibliothèque.", "Livre terminé")
+                banner.action("Supprimer le fichier", self._delete_file)
+                self.body.addWidget(banner)
         if not a.asin:
             self.body.addWidget(w.button("Pas les bonnes infos ? Chercher sur Audible", "outlined", self._search), 0,
                                 Qt.AlignmentFlag.AlignLeft)
@@ -333,9 +341,21 @@ class AudiobookScreen(QWidget):
         has = self.book_id in self.app.audio.located()
         menu.addAction("Changer de fichier" if has else "Choisir le fichier", lambda: locate(self.window, self.book_id))
         if has:
-            menu.addAction("Oublier le fichier sur cet ordinateur", self._forget)
+            menu.addAction("Supprimer le fichier de cet ordinateur", self._delete_file)
+            menu.addAction("Oublier le fichier (sans le supprimer)", self._forget)
         menu.addAction("Retirer de la bibliothèque", self._remove)
         menu.exec(self.cursor().pos())
+
+    def _delete_file(self) -> None:
+        if QMessageBox.question(self, "Supprimer le fichier ?", "Le fichier audio est supprimé de cet ordinateur seulement. Le livre "
+                                "reste dans ta bibliothèque avec ta progression, et tes autres appareils gardent leur copie."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        if self.app.player.state.id == self.book_id:
+            self.app.player.stop()
+        ok = self.app.audio.delete_file(self.book_id)
+        self.app.notice.emit("Fichier supprimé de cet ordinateur" if ok else "Le fichier n'a pas pu être supprimé")
+        self.render()
 
     def _forget(self) -> None:
         if self.app.player.state.id == self.book_id:

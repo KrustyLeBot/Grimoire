@@ -516,6 +516,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.audio.forget(id)
     }
 
+    /** Deletes the file from this device once listened to: the book, its progress and the other devices' files stay. */
+    fun deleteAudioFile(id: String) {
+        if (app.player.state.value.id == id) app.player.stop()
+        viewModelScope.launch {
+            show(if (app.audio.deleteFile(id)) "Fichier supprimé de cet appareil" else "Le fichier n'a pas pu être supprimé")
+        }
+    }
+
     fun removeAudiobook(id: String) {
         if (app.player.state.value.id == id) app.player.stop()
         removeFromLibrary(seriesKey(AudioBooks.SOURCE, id))
