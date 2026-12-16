@@ -386,7 +386,7 @@ class SeriesScreen(QWidget):
         if d:
             read = self.ctrl.progress(self.key).read_ids
             menu.addAction("Tout marquer comme lu", lambda: self.ctrl.mark_read(self.source, self.slug, [c.id for c in d.chapters]))
-            menu.addAction("Tout marquer comme non lu", lambda: self.ctrl.mark_unread(self.source, self.slug, [c.id for c in d.chapters]))
+            menu.addAction("Réinitialiser la lecture", self._reset_reading)
             menu.addAction("Télécharger les non lus", lambda: self.app.downloads.enqueue(
                 self.source, self.slug, sorted((c for c in d.chapters if c.id not in read), key=lambda c: c.number)))
         menu.addAction("Supprimer les téléchargements", self._delete_downloads)
@@ -394,6 +394,11 @@ class SeriesScreen(QWidget):
         if src:
             menu.addAction("Ouvrir sur le site", lambda: QDesktopServices.openUrl(QUrl(src.series_url(self.slug))))
         menu.exec(self.cursor().pos())
+
+    def _reset_reading(self) -> None:
+        if QMessageBox.question(self, "Réinitialiser la lecture ?",
+                                "Tous les chapitres redeviennent non lus et la position de lecture est oubliée.") == QMessageBox.StandardButton.Yes:
+            self.ctrl.reset_reading(self.source, self.slug)
 
     def _delete_downloads(self) -> None:
         if QMessageBox.question(self, "Supprimer les téléchargements ?",

@@ -95,6 +95,11 @@ object Ops {
         d.withProgress(key) { p -> p.copy(read = p.read - chapterIds.toSet()) }
     }
 
+    /** Back to « not started »: no read marks, no position; the reading mode stays. */
+    fun resetReading(key: String): (AppData) -> AppData = { d ->
+        d.withProgress(key) { p -> p.copy(read = emptyMap(), last = null, pages = emptyMap()) }
+    }
+
     fun setMode(key: String, mode: String): (AppData) -> AppData = { d -> d.withProgress(key) { it.copy(mode = mode) } }
 
     fun saveSource(config: SourceConfig): (AppData) -> AppData = { d ->

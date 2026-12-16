@@ -109,6 +109,7 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
     var selected by remember(key) { mutableStateOf(setOf<String>()) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
     fun downloaded(c: ChapterInfo) = Downloads.key(s.source, s.slug, c.id) in done
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -159,7 +160,7 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Plus") }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Tout marquer comme lu") }, { menu = false; vm.markRead(s.source, s.slug, details.chapters.map { it.id }) }, leadingIcon = { Icon(Icons.Default.DoneAll, null) })
-                            DropdownMenuItem({ Text("Tout marquer comme non lu") }, { menu = false; vm.markUnread(s.source, s.slug, details.chapters.map { it.id }) }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) })
+                            DropdownMenuItem({ Text("Réinitialiser la lecture") }, { menu = false; confirmReset = true }, leadingIcon = { Icon(Icons.Default.RemoveDone, null) })
                             DropdownMenuItem({ Text("Télécharger les non lus") }, { menu = false; vm.download(s.source, s.slug, details.chapters.filter { it.id !in read }.sortedBy { it.number }) }, enabled = online, leadingIcon = { Icon(Icons.Default.Download, null) })
                             DropdownMenuItem({ Text("Supprimer les téléchargements") }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
                             DropdownMenuItem({ Text("Ouvrir sur le site") }, {
@@ -366,6 +367,12 @@ fun SeriesScreen(vm: MainViewModel, s: Screen.Series) {
                 }
             }
         }
+    }
+    if (confirmReset) {
+        ConfirmDialog(
+            "Réinitialiser la lecture ?", "Tous les chapitres redeviennent non lus et la position de lecture est oubliée.", "Réinitialiser",
+            onConfirm = { vm.resetReading(s.source, s.slug) }, onDismiss = { confirmReset = false }, destructive = true,
+        )
     }
     if (confirmDelete) {
         ConfirmDialog(
