@@ -70,7 +70,8 @@ enum class Feed(val label: String) { POPULAR("Populaires"), LATEST("Nouveaux cha
 
 /** The library's shelves, by how a series is read. */
 
-enum class LibraryFilter(val label: String) { READING("En cours"), UNREAD("Non lus"), ALL("Toutes"), DONE("Terminées") }
+/** En cours = everything not finished, started or not (Jerome merged "Non lus" into it). */
+enum class LibraryFilter(val label: String) { READING("En cours"), ALL("Toutes"), DONE("Terminées") }
 
 /** A series page: the details (from the cache first, then the site), and how its loading went. */
 data class SeriesView(val details: SeriesDetails? = null, val loading: Boolean = false, val error: String? = null)

@@ -14,7 +14,7 @@ same self-update, same Proton Drive sync through Synchrotron.
   rail on the left when wider; from 840 dp (Android) or 1280 px (Windows) a series opens beside the
   list instead of over it. A series page shows its details in a column next to the chapters once
   there is room (600 dp / 820 px).
-- **Bibliothèque**: series and books together, filters En cours / Non lus (not started) / Toutes /
+- **Bibliothèque**: series and books together, filters En cours (everything not finished) / Toutes /
   Terminées, a « Reprendre » card for the last thing read (chapter or book), and covers with their
   progress bar. Folding / unfolding or turning the device keeps every list, tab and screen as it was. Offline, only what is downloaded can be opened; the rest is greyed out.
 - **Découvrir**: Populaires, Nouveaux chapitres or Ajouts récents across every enabled source (or
