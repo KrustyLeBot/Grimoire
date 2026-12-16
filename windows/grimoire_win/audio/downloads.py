@@ -83,9 +83,14 @@ class AudibleDownloads(QObject):
                     tags = mp4.tags()
                 part.replace(target)
                 part = None
+                # The library can leave the summary out: the public catalogue has it.
+                summary = book.description
+                if not summary:
+                    found = audible.product(book.asin, audible.locale(account.locale))
+                    summary = found.description if found else None
                 item = LibraryItem(SOURCE, f"asin-{book.asin}", book.title, book.cover, Kind.AUDIOBOOK, ops.now_ms(), audio=AudioInfo(
                     asin=book.asin, authors=book.authors, narrators=book.narrators, duration=lic.duration or tags.duration,
-                    chapters=lic.chapters or tags.chapters, description=book.description, series=book.series))
+                    chapters=lic.chapters or tags.chapters, description=summary, series=book.series))
                 self._finished.emit(book, (item, tags.cover), target)
             except Exception as e:  # noqa: BLE001 - shown next to the book
                 if part is not None:
