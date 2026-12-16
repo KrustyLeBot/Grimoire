@@ -38,11 +38,11 @@ def window(qapp, tmp_path):
 def test_library_shows_series_and_books(window):
     lib = window.home.library
     titles = lambda: {lib.grid.model_.item(i).data(0x0100).title for i in range(lib.grid.count())}  # noqa: E731
-    assert titles() == {"Solo Leveling"}  # "En cours": every kind together
+    assert titles() == {"Solo Leveling", "Le Petit Prince"}  # "En cours": every kind, started or not
     assert lib.resume.isVisibleTo(lib)
     assert lib.resume_title.text() == "Solo Leveling · Chapitre 2"  # chapter 1 was read to its end
-    lib._filter("unread")
-    assert titles() == {"Le Petit Prince"}  # not started
+    lib._filter("done")
+    assert titles() == set()
     lib._filter("all")
     assert titles() == {"Solo Leveling", "Le Petit Prince"}
 
