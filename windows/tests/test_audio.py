@@ -108,6 +108,21 @@ def test_catalogue_product():
                       "series": [{"title": "Dune", "sequence": "2"}]})
     assert (b.title, b.description, b.series, b.minutes) == ("Le Messie de Dune", "Paul & les Fremen.", "Dune, tome 2", 620)
     assert audible.book(audible.encode(b)).asin == b.asin
+    assert not b.temporary and audible.ownership(b) == "Acheté · définitif"
+
+
+def test_bought_or_borrowed():
+    plus = audible.book({"asin": "B1", "title": "Emprunté", "is_ayce": True,
+                         "customer_rights": {"is_consumable_indefinitely": False, "is_consumable_until": "2027-03-01T00:00:00Z"},
+                         "plans": [{"plan_name": "AyceRomance", "end_date": "2099-12-31T00:00:00Z"}]})
+    assert plus.temporary and plus.until == "2027-03-01"
+    assert audible.book(audible.encode(plus)) == plus
+    assert audible.ownership(plus) == "Audible Plus · temporaire, jusqu'au 01/03/2027"
+    rights = audible.book({"asin": "B2", "title": "Sans date", "customer_rights": {"is_consumable_indefinitely": False}})
+    assert rights.temporary and rights.until is None
+    bought = audible.book({"asin": "B3", "title": "Acheté", "is_ayce": False,
+                           "customer_rights": {"is_consumable_indefinitely": True, "is_consumable_until": None}})
+    assert not bought.temporary and bought.until is None
 
 
 def test_library_codec_keeps_audio():

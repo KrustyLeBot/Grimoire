@@ -6,7 +6,9 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +60,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -309,7 +312,7 @@ fun AudibleSearchDialog(vm: MainViewModel, id: String, initial: String, onClose:
 }
 
 @Composable
-private fun AudibleRow(b: AudibleBook, trailing: @Composable () -> Unit = {}, onClick: (() -> Unit)? = null) {
+private fun AudibleRow(b: AudibleBook, trailing: @Composable () -> Unit = {}, owned: Boolean? = null, onClick: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -322,9 +325,27 @@ private fun AudibleRow(b: AudibleBook, trailing: @Composable () -> Unit = {}, on
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            if (owned != null) OwnershipTag(b)
         }
         trailing()
     }
+}
+
+/** "Acheté" or "Audible Plus · temporaire", so a borrowed book is never taken for one that stays. */
+@Composable
+private fun OwnershipTag(b: AudibleBook) {
+    val scheme = MaterialTheme.colorScheme
+    val (bg, fg) = if (b.temporary) scheme.tertiaryContainer to scheme.onTertiaryContainer else scheme.secondaryContainer to scheme.onSecondaryContainer
+    Text(
+        ownership(b), style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1,
+        modifier = Modifier.padding(top = 4.dp).clip(MaterialTheme.shapes.small).background(bg).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+fun ownership(b: AudibleBook): String = when {
+    !b.temporary -> "Acheté · définitif"
+    b.until != null -> "Audible Plus · temporaire, jusqu'au ${b.until.split("-").reversed().joinToString("/")}"
+    else -> "Audible Plus · temporaire"
 }
 
 /** The player: cover, chapter, position, jumps, speed, sleep timer, chapters. */
@@ -506,6 +527,7 @@ fun AudibleScreen(vm: MainViewModel) {
     var locale by rememberSaveable { mutableStateOf("fr") }
     var localeMenu by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(0) } // 0 all, 1 bought, 2 Audible Plus
     var confirmOut by remember { mutableStateOf(false) }
     LaunchedEffect(account) { if (account != null) vm.loadAudible() }
 
@@ -543,14 +565,21 @@ fun AudibleScreen(vm: MainViewModel) {
         }
         val known = data.library.filter { it.source == AudioBooks.SOURCE }
         val books = vm.audibleBooks.filter { b ->
-            filter.isBlank() || b.title.contains(filter, true) || b.authors.any { it.contains(filter, true) }
+            (kind == 0 || (kind == 1) == !b.temporary) && (filter.isBlank() || b.title.contains(filter, true) || b.authors.any { it.contains(filter, true) })
         }
+        val borrowed = vm.audibleBooks.count { it.temporary }
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsHint("${acc.name?.let { "$it · " }.orEmpty()}Audible ${Audible.locale(acc.locale).label} · ${vm.audibleBooks.size} livres. Téléchargés dans ${vm.app.audio.folder.path}.")
                     vm.audibleError?.let { SuiteBanner(it, tone = Tone.Error, inset = false) }
                     OutlinedTextField(filter, { filter = it }, singleLine = true, label = { Text("Filtrer") }, leadingIcon = { Icon(Icons.Default.Search, null) }, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Tous (${vm.audibleBooks.size})", "Achetés (${vm.audibleBooks.size - borrowed})", "Audible Plus ($borrowed)").forEachIndexed { i, label ->
+                            FilterChip(kind == i, { kind = i }, { Text(label, maxLines = 1, softWrap = false) })
+                        }
+                    }
+                    if (borrowed > 0) SettingsHint("Les livres Audible Plus sont empruntés : ils quittent ton compte si l'abonnement s'arrête ou si Audible les retire du catalogue. Un fichier déjà téléchargé reste lisible dans Grimoire.")
                 }
             }
             if (books.isEmpty() && !vm.audibleLoading) item { Empty(if (filter.isBlank()) "Aucun livre dans ce compte Audible." else "Aucun livre ne correspond.") }
@@ -559,7 +588,7 @@ fun AudibleScreen(vm: MainViewModel) {
                 val here = inLibrary != null && located.containsKey(inLibrary.slug)
                 val d = downloads[b.asin]
                 Column {
-                    AudibleRow(b, trailing = {
+                    AudibleRow(b, owned = true, trailing = {
                         when {
                             d != null && !d.done && d.error == null -> IconButton(onClick = { vm.app.audible.cancel(b.asin) }) { Icon(Icons.Default.Close, "Annuler") }
                             here -> TextButton(onClick = { vm.openDetail(Screen.Audiobook(inLibrary!!.slug)) }) { Text("Ouvrir") }

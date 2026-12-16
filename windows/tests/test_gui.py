@@ -2,7 +2,8 @@ import json
 import time
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QApplication, QLabel
 
 from grimoire_win.config import Config
 from grimoire_win.context import App
@@ -240,4 +241,18 @@ def test_audiobook_import_page_player_and_audible(qapp, window, tmp_path):
     window.show_audible()
     qapp.processEvents()
     assert isinstance(window.stack.currentWidget(), audio_screens.AudibleScreen)
+    # Signed in: each book says whether it is bought or borrowed (Audible Plus), and the chips sort them.
+    from grimoire_win.audio import audible as audible_api
+    screen = window.stack.currentWidget()
+    screen.app.audible_account = lambda: audible_api.Account("fr", "t", "k", "a", "r", "s", "d", "c", "Jo")
+    screen.books = [audible_api.AudibleBook("B1", "Acheté"), audible_api.AudibleBook("B2", "Emprunté", temporary=True, until="2027-03-01")]
+    screen.loading = True  # no network
+    screen.render()
+    tags = [lab.text() for lab in screen.findChildren(QLabel) if lab.objectName() in ("owned", "borrowed")]
+    assert tags == ["Acheté · définitif", "Audible Plus · temporaire, jusqu'au 01/03/2027"]
+    screen._kind("plus")
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    tags = [lab.text() for lab in screen.findChildren(QLabel) if lab.objectName() in ("owned", "borrowed")]
+    assert tags == ["Audible Plus · temporaire, jusqu'au 01/03/2027"]
+    del screen.app.audible_account
     window.back()

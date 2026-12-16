@@ -59,6 +59,8 @@ SOFTWARE_VERSION = "46000856"
 OS_VERSION = "26.2"
 DOWNLOAD_AGENT = "Audible/671 CFNetwork/1240.0.4 Darwin/20.6.0"
 GROUPS = "contributors,media,product_attrs,product_desc,series"
+# The library also tells what is bought and what is borrowed (Audible Plus), as Libation reads it.
+LIBRARY_GROUPS = GROUPS + ",customer_rights,product_plans"
 
 
 class AudibleError(Exception):
@@ -77,6 +79,10 @@ class AudibleBook:
     description: str | None = None
     series: str | None = None
     language: str | None = None
+    # Borrowed through Audible Plus (or another plan), not bought: it leaves the library when the plan ends.
+    temporary: bool = False
+    # For a temporary book, the day it stops being available (yyyy-MM-dd), when Audible says.
+    until: str | None = None
 
 
 @dataclass(frozen=True)
@@ -148,8 +154,37 @@ def book(o: dict) -> AudibleBook:
         asin=o.get("asin", ""), title=o.get("title", ""), subtitle=o.get("subtitle") or None, authors=names("authors"),
         narrators=names("narrators"), minutes=int(o.get("runtime_length_min") or 0),
         cover=next(iter(images.values()), None), description=plain(o.get("publisher_summary") or o.get("merchandising_summary") or "") or None,
-        series=series, language=o.get("language") or None,
+        series=series, language=o.get("language") or None, temporary=_temporary(o), until=_until(o),
     )
+
+
+def _temporary(o: dict) -> bool:
+    """Libation's rule: is_ayce marks a book borrowed through a plan; a right that is not indefinite says the same."""
+    if o.get("is_ayce") is True:
+        return True
+    return (o.get("customer_rights") or {}).get("is_consumable_indefinitely") is False
+
+
+def _until(o: dict) -> str | None:
+    """The end of a borrowed book's rights, or of its plan; far-off dates (2099…) mean none."""
+    if not _temporary(o):
+        return None
+    dates = [(o.get("customer_rights") or {}).get("is_consumable_until")]
+    for p in o.get("plans") or ():
+        name = str(p.get("plan_name") or "").lower()
+        if "ayce" in name or "minerva" in name or p.get("is_ayce") is True:
+            dates.append(p.get("end_date"))
+    days = [d[:10] for d in dates if isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d[:10]) and d[:10] < "2090"]
+    return min(days) if days else None
+
+
+def ownership(b: AudibleBook) -> str:
+    """"Acheté" or "Audible Plus · temporaire", so a borrowed book is never taken for one that stays."""
+    if not b.temporary:
+        return "Acheté · définitif"
+    if b.until:
+        return "Audible Plus · temporaire, jusqu'au " + "/".join(reversed(b.until.split("-")))
+    return "Audible Plus · temporaire"
 
 
 def encode(b: AudibleBook) -> dict:
@@ -159,6 +194,9 @@ def encode(b: AudibleBook) -> dict:
          "product_images": {"500": b.cover} if b.cover else {}, "publisher_summary": b.description or "", "language": b.language}
     if b.series:
         o["series"] = [{"title": b.series}]
+    o["is_ayce"] = b.temporary
+    if b.until:
+        o["customer_rights"] = {"is_consumable_until": b.until}
     return o
 
 
@@ -311,7 +349,7 @@ def library(account: Account) -> list[AudibleBook]:
     """The books of the account, most recently bought first."""
     api, out, page = locale(account.locale).api, [], 1
     while True:
-        query = urlencode({"num_results": 200, "page": page, "response_groups": GROUPS, "image_sizes": 500, "sort_by": "-PurchaseDate"})
+        query = urlencode({"num_results": 200, "page": page, "response_groups": LIBRARY_GROUPS, "image_sizes": 500, "sort_by": "-PurchaseDate"})
         items = products(_signed(account, "GET", f"{api}/1.0/library?{query}").get("items"))
         out += items
         if len(items) < 200 or page >= 50:

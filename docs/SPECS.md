@@ -230,7 +230,10 @@ nothing and fails. The app updates itself from that release (suite kit).
   → adp token, device RSA key, customer id. Kept privately on the device (`audible.json`), never synced;
   « Déconnecter » deregisters. Requests are signed (`x-adp-token`, `x-adp-alg: SHA256withRSA:1.0`,
   `x-adp-signature: <base64 sig of "METHOD\npath?query\ndate\nbody\nadp_token">:<date>`). Library:
-  `GET /1.0/library`. Download: `POST /1.0/content/<asin>/licenserequest` (`Mpeg`/`Adrm`, High) → offline
+  `GET /1.0/library` (with `customer_rights,product_plans`: a book is **temporary** — Audible Plus,
+  borrowed — when `is_ayce` is true or `customer_rights.is_consumable_indefinitely` is false; its end date
+  is `is_consumable_until` or a plan's `end_date` before 2090). The list tags each book « Acheté ·
+  définitif » or « Audible Plus · temporaire[, jusqu'au …] », with chips Tous / Achetés / Audible Plus. Download: `POST /1.0/content/<asin>/licenserequest` (`Mpeg`/`Adrm`, High) → offline
   URL, chapters, and the voucher: AES-128-CBC under SHA-256(device type + serial + customer id + ASIN)
   (key = first 16 bytes, iv = last 16) → the book's key and iv. The AAXC is downloaded next to its final
   name (`.<name>.aaxc.part`), decrypted in place (each audio sample AES-CBC with key/iv, the last
