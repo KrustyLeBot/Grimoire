@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -90,6 +89,9 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
+import app.grimoire.suite.topInset
+import app.grimoire.suite.topBarInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 
 private const val HOST = "book.grimoire"
 
@@ -140,7 +142,7 @@ fun BookReaderScreen(model: BookReaderModel, onBack: () -> Unit) {
         // The menu follows the app's theme; a Surface gives its texts and icons the matching colour.
         AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Surface(color = colors.surfaceContainer, contentColor = colors.onSurface) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().windowInsetsPadding(topBarInsets()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
                     Column(Modifier.weight(1f)) {
                         Text(model.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -233,7 +235,8 @@ internal fun MenuButton(app: GrimoireApp, text: Color, background: Color, onClic
     val settings = app.settings
     var x by remember { mutableFloatStateOf(settings.menuButtonX.coerceIn(0f, 1f)) }
     var y by remember { mutableFloatStateOf(settings.menuButtonY.coerceIn(0f, 1f)) }
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
+    // Clear of the status bar even while it is hidden: it can come back over the page.
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(topInset()).safeDrawingPadding().padding(12.dp)) {
         val size = 44.dp
         val density = LocalDensity.current
         val freeX = with(density) { (maxWidth - size).toPx() }.coerceAtLeast(0f)

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.widthIn
@@ -80,6 +79,8 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import app.grimoire.suite.topBarInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 
 @Composable
 fun ReaderScreen(model: ReaderModel, onBack: () -> Unit) {
@@ -122,7 +123,7 @@ fun ReaderScreen(model: ReaderModel, onBack: () -> Unit) {
 
         AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0xE6101014)).statusBarsPadding().padding(4.dp),
+                Modifier.fillMaxWidth().background(Color(0xE6101014)).windowInsetsPadding(topBarInsets()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) }

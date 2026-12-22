@@ -31,6 +31,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.grimoire.MainViewModel
 import app.grimoire.Tab
+import app.grimoire.suite.topInset
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 
 /**
  * Width classes of the window (Material's breakpoints), followed in both orientations:
@@ -73,6 +78,7 @@ private val Tab.icon: ImageVector
 fun HomeFrame(vm: MainViewModel, reserveSide: Boolean, content: @Composable () -> Unit) {
     val compact = windowWidth() == WindowWidth.COMPACT
     Scaffold(
+        contentWindowInsets = topInset().union(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         bottomBar = {
             if (compact) {
                 NavigationBar {

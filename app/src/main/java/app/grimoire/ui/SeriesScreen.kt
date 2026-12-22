@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,6 +90,8 @@ import app.grimoire.suite.ConfirmDialog
 import app.grimoire.suite.SuiteBanner
 import app.grimoire.suite.SuiteTopBar
 import app.grimoire.suite.Tone
+import app.grimoire.suite.topBarInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -424,7 +425,7 @@ private enum class ChapterFilter(val label: String) { ALL("Tous"), UNREAD("Non l
 @Composable
 private fun SelectionBar(count: Int, onClose: () -> Unit, onAll: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).statusBarsPadding().padding(4.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).windowInsetsPadding(topBarInsets()).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Annuler la sélection") }

@@ -129,6 +129,7 @@ fun SuiteTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composabl
         title = { Text(title, fontWeight = if (onBack == null) FontWeight.Bold else FontWeight.SemiBold) },
         navigationIcon = { if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
         actions = actions,
+        windowInsets = topBarInsets(),
     )
 }
 
