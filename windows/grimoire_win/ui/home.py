@@ -657,8 +657,9 @@ class SearchTab(_ListingTab):
         self.toggle = w.button("Filtres", "outlined", self._toggle_panel)
         field_row.addWidget(self.toggle)
         results.addLayout(field_row)
-        self.web_row = QHBoxLayout()
-        results.addLayout(self.web_row)
+        self.scope_rows = QVBoxLayout()
+        self.scope_rows.setSpacing(6)
+        results.addLayout(self.scope_rows)
         # The grid, status and retry built by _ListingTab move under the field.
         for widget in (self.status, self.retry, self.grid):
             self.layout_.removeWidget(widget)
@@ -668,10 +669,9 @@ class SearchTab(_ListingTab):
         body.addLayout(results, 1)
         self.layout_.addLayout(body, 1)
         self._panel_auto = True  # follows the width until shown or hidden by hand
-        self.app.data_changed.connect(self._web)
-        self.field.textChanged.connect(lambda _t: self._web())
+        self.app.data_changed.connect(self._build_scope)
         self._sources_changed()
-        self._web()
+        self._build_scope()
         self._build_filters()
 
     # ---- fetching ----
@@ -771,10 +771,6 @@ class SearchTab(_ListingTab):
         if f.active:
             head.addWidget(w.button("Réinitialiser", on_click=lambda: self.set_filters(SearchFilters())))
         self.panel_body.addLayout(head)
-        enabled = self.enabled()
-        if len(enabled) > 1:
-            self._section("Sources", [(None, "Toutes")] + [(s.id, s.name) for s in enabled],
-                          lambda x: x == self.source, self.pick_source_filters)
         spec = self.spec()
         if spec.empty:
             self.panel_body.addWidget(w.label("Chargement des filtres…" if self._loading_specs else "Ces sources n'ont pas de filtres.", "hint"))
@@ -798,8 +794,10 @@ class SearchTab(_ListingTab):
         self.panel_body.addStretch()
         self.toggle.setText(f"Filtres · {f.count}" if f.count else "Filtres")
 
-    def pick_source_filters(self, sid) -> None:
+    def pick_source(self, sid: str | None) -> None:
         self.source = sid
+        self.query = self.field.text().strip()
+        self._build_scope()
         self._build_filters()
         self.restart()
 
@@ -813,18 +811,50 @@ class SearchTab(_ListingTab):
         if self._panel_auto:
             self.panel.setVisible(self.width() >= 760)
 
-    def _web(self) -> None:
-        """Enabled web searches: the same search, opened in the default browser."""
-        w.clear_layout(self.web_row)
-        searches = self.app.data.web_searches
-        if not searches or not self.field.text().strip():
+    # ---- where the search goes ----
+
+    def _build_scope(self) -> None:
+        """Always in sight under the field: the sources, whose results are shown together in the grid, then
+        the web searches, which each open the text in the default browser."""
+        w.clear_layout(self.scope_rows)
+        enabled = self.enabled()
+        options = [(s.id, s.name) for s in enabled]
+        if len(enabled) > 1:
+            options.insert(0, (None, "Toutes"))
+        sources = []
+        for sid, name in options:
+            on = len(enabled) == 1 or sid == self.source
+            c = w.chip(f"✓ {name}" if on else name)
+            c.setChecked(on)
+            c.clicked.connect(lambda _=False, x=sid: self.pick_source(x if len(self.enabled()) > 1 else None))
+            sources.append(c)
+        web = []
+        for s in self.app.data.web_searches:
+            c = w.chip(f"{s.name} ↗", checkable=False)
+            c.setToolTip("Ouvre la recherche dans le navigateur")
+            c.clicked.connect(lambda _=False, x=s: self._search_web(x))
+            web.append(c)
+        for title, chips in (("Mangas", sources), ("Sur le web", web)):
+            if not chips:
+                continue
+            row = QHBoxLayout()
+            name = w.label(title, "hint", wrap=False)
+            name.setFixedSize(84, chips[0].sizeHint().height())
+            row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop)
+            box = QWidget()
+            flow = w.FlowLayout(box)
+            for c in chips:
+                flow.addWidget(c)
+            row.addWidget(box, 1)
+            self.scope_rows.addLayout(row)
+
+    def _search_web(self, source) -> None:
+        text = self.field.text().strip()
+        if not text:
+            self.app.notice.emit("Tape d'abord ce que tu cherches")
+            self.field.setFocus()
             return
-        self.web_row.addWidget(w.label("Sur le web :", "hint", wrap=False))
-        for s in searches:
-            b = w.chip(s.name, checkable=False)
-            b.clicked.connect(lambda _=False, x=s: self.window.open_in_browser(x.search_url(self.field.text())))
-            self.web_row.addWidget(b)
-        self.web_row.addStretch()
+        self.window.open_in_browser(source.search_url(text))
 
 
 def _toggle(values: frozenset, v: str) -> frozenset:

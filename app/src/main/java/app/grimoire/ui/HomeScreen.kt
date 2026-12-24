@@ -38,9 +38,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -86,6 +88,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -460,7 +465,12 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
     val enabled = data.readable
     var text by rememberSaveable { mutableStateOf(vm.query) }
     var sheet by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(online, enabled.map { it.id }) { vm.loadFilters() }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(online, enabled.map { it.id }) {
+        // The source picked was disabled or removed: back to all of them.
+        if (vm.searchSource != null && enabled.none { it.id == vm.searchSource }) vm.search(source = null)
+        vm.loadFilters()
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Wide enough: the filters stay on the left; otherwise they open from the bottom.
         val panel = maxWidth >= 720.dp
@@ -486,7 +496,7 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
                         singleLine = true, enabled = online,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { vm.search(text) }),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(field),
                     )
                     if (!panel) {
                         val n = vm.filters.count
@@ -497,7 +507,9 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
                         }
                     }
                 }
+                SearchScope(vm, text, online, onMissingText = { field.requestFocus() })
                 when {
+                    enabled.isEmpty() && data.webSearches.isNotEmpty() -> Empty("Tape un titre, puis choisis le site où chercher.")
                     enabled.isEmpty() -> NoSource(vm)
                     !online -> Empty("Hors ligne : la recherche a besoin d'internet.")
                     !vm.searching -> Empty("Tape un titre puis lance la recherche, ou choisis des filtres.")
@@ -517,37 +529,75 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
 }
 
 /**
- * Recherche › Filtres: the sources (web searches open the same search in the browser), then what
- * the sites' search can filter on. Each change runs the search again.
+ * Where the search goes, always in sight under the field: the sources, whose results are shown
+ * together in the grid, then the web searches, which each open the text in the browser.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Filters(vm: MainViewModel, text: String, online: Boolean) {
+private fun SearchScope(vm: MainViewModel, text: String, online: Boolean, onMissingText: () -> Unit) {
     val data by vm.data.collectAsState()
     val enabled = data.readable
+    val focus = LocalFocusManager.current
+    fun pick(source: String?) {
+        focus.clearFocus()
+        vm.search(text, source)
+    }
+    // Side by side when both fit, one under the other on a phone.
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (enabled.isNotEmpty()) ScopeRow("Mangas") {
+            if (enabled.size > 1) ScopeChip("Toutes", vm.searchSource == null, online) { pick(null) }
+            enabled.forEach { s ->
+                ScopeChip(s.name, enabled.size == 1 || vm.searchSource == s.id, online) { pick(if (enabled.size == 1) null else s.id) }
+            }
+        }
+        if (data.webSearches.isNotEmpty()) ScopeRow("Sur le web") {
+            data.webSearches.forEach { s ->
+                AssistChip(
+                    onClick = {
+                        if (text.isBlank()) {
+                            vm.show("Tape d'abord ce que tu cherches")
+                            onMissingText()
+                        } else vm.searchWeb(s, text)
+                    },
+                    enabled = online,
+                    label = { Text(s.name, maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.Public, null, Modifier.size(18.dp)) },
+                    trailingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Ouvre le navigateur", Modifier.size(16.dp)) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScopeRow(title: String, chips: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp),
+        )
+        // Wraps rather than scrolls: a site out of sight would not be found.
+        FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+    }
+}
+
+@Composable
+private fun ScopeChip(name: String, on: Boolean, online: Boolean, onClick: () -> Unit) =
+    FilterChip(
+        on, onClick, { Text(name, maxLines = 1) }, enabled = online,
+        leadingIcon = if (on) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null,
+    )
+
+/** Recherche › Filtres: what the sites' search can filter on. Each change runs the search again. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Filters(vm: MainViewModel, text: String, online: Boolean) {
     val f = vm.filters
     fun apply(next: SearchFilters) = vm.search(text, filters = next)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Filtres", style = MaterialTheme.typography.titleLarge, fontFamily = TitleFont, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (f.active) TextButton(onClick = { apply(SearchFilters()) }) { Text("Réinitialiser") }
-    }
-    if (enabled.size > 1 || data.webSearches.isNotEmpty()) {
-        FilterSection("Sources") {
-            if (enabled.size > 1) {
-                FilterChip(vm.searchSource == null, { vm.search(text, null) }, { Text("Toutes") }, enabled = online)
-                enabled.forEach { s -> FilterChip(vm.searchSource == s.id, { vm.search(text, s.id) }, { Text(s.name) }, enabled = online) }
-            }
-            data.webSearches.forEach { w ->
-                AssistChip(
-                    onClick = { vm.searchWeb(w, text) }, enabled = online && text.isNotBlank(),
-                    label = { Text(w.name, maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Default.Public, null, Modifier.size(18.dp)) },
-                )
-            }
-        }
-        if (data.webSearches.isNotEmpty()) {
-            Text("Les recherches web ouvrent le texte tapé dans le navigateur.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
     val spec: FilterSpec = vm.filtersInScope()
     if (spec.types.isEmpty() && spec.sorts.isEmpty() && spec.genres.isEmpty() && spec.statuses.isEmpty() && !spec.chapters) {

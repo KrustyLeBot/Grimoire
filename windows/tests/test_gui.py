@@ -267,3 +267,37 @@ def test_audiobook_import_page_player_and_audible(qapp, window, tmp_path):
     assert tags == ["Audible Plus · temporaire, jusqu'au 01/03/2027"]
     del screen.app.audible_account
     window.back()
+
+
+def test_search_shows_where_it_goes(window, monkeypatch):
+    """The sources and the web searches are under the field, not in the filters."""
+    from PySide6.QtWidgets import QPushButton
+    from grimoire_win.core import ops
+    from grimoire_win.core.model import SourceConfig
+    tab = window.home.search
+
+    def chips():
+        rows = [tab.scope_rows.itemAt(i).layout() for i in range(tab.scope_rows.count())]
+        return {r.itemAt(0).widget().text(): r.itemAt(1).widget().findChildren(QPushButton) for r in rows}
+    names = lambda: {k: [c.text() for c in v] for k, v in chips().items()}  # noqa: E731
+    only = next(s for s in window.app.data.readable)
+    assert names() == {"Mangas": [f"✓ {only.name}"]}
+    window.app.store.update(ops.save_source(SourceConfig("web", "web", "Site", "https://s/{q}")))
+    assert names() == {"Mangas": [f"✓ {only.name}"], "Sur le web": ["Site ↗"]}
+
+    opened, told = [], []
+    monkeypatch.setattr(window, "open_in_browser", opened.append)
+    window.app.notice.connect(told.append)
+    chips()["Sur le web"][0].click()
+    assert not opened and told  # nothing typed yet
+    tab.field.setText("le petit")
+    chips()["Sur le web"][0].click()
+    assert opened == ["https://s/le%20petit"]
+
+    monkeypatch.setattr(tab.lister, "reset", lambda ids: asked.append(ids))
+    asked = []
+    window.app.store.update(ops.save_source(SourceConfig("other", only.type, "Autre", "https://o")))
+    assert names()["Mangas"] == ["✓ Toutes", only.name, "Autre"]
+    chips()["Mangas"][2].click()
+    assert tab.source == "other" and asked == [["other"]]
+    assert names()["Mangas"] == ["Toutes", only.name, "✓ Autre"]
