@@ -54,6 +54,10 @@ class SourceConfig:
         return self.base_url.replace(PLACEHOLDER, quote(query.strip(), safe=""))
 
 
+WEB_DEFAULT = SourceConfig("z-library", WEB_TYPE, "Z-Library", "https://fr.z-library.biz/s/{q}")
+"""The web search of a fresh install, next to the catalog's sources."""
+
+
 @dataclass(frozen=True)
 class AudioChapter:
     """A chapter of an audiobook: its title and where it starts, in milliseconds."""

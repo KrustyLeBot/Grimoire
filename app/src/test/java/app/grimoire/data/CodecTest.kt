@@ -2,6 +2,7 @@ package app.grimoire.data
 
 import app.grimoire.source.Kind
 import app.grimoire.source.SourceConfig
+import app.grimoire.source.WebSearch
 import app.grimoire.source.searchUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -34,7 +35,7 @@ class CodecTest {
     /** Web searches of older versions, kept apart, come back as enabled "web" sources. */
     @Test
     fun legacyWebSearches() {
-        val text = """{"format_version":1,"sources":[{"id":"web","type":"web","name":"A","baseUrl":"https://a.org/{q}","enabled":false}],
+        val text = """{"format_version":1,"defaults":1,"sources":[{"id":"web","type":"web","name":"A","baseUrl":"https://a.org/{q}","enabled":false}],
             "web_searches":[{"name":"A","url":"https://a.org/{q}"},{"name":"B","url":"https://b.org/?s={q}"}]}"""
         assertEquals(
             listOf(
@@ -46,6 +47,25 @@ class CodecTest {
         val data = AppData(sources = Codec.sources(text))
         assertEquals(listOf("web-2"), data.webSearches.map { it.id })
         assertEquals(emptyList<SourceConfig>(), data.readable)
+    }
+
+    /** Files older than the default web search get it once, merged with the same site added by hand. */
+    @Test
+    fun defaultWebSearch() {
+        fun file(vararg s: String) = """{"format_version":1,"sources":[${s.joinToString()}]}"""
+        fun web(id: String, url: String, on: Boolean) = """{"id":"$id","type":"web","name":"Zlib","baseUrl":"$url","enabled":$on}"""
+        val default = WebSearch.DEFAULT
+        assertEquals(listOf(default), Codec.sources(file()))
+        val other = SourceConfig("web-2", "web", "Zlib", "https://b.org/{q}")
+        assertEquals(
+            listOf(default.copy(name = "Zlib", enabled = false), other),
+            Codec.sources(file(web("web", "https://FR.z-library.biz/s/{q}/", false), web("web-2", "https://b.org/{q}", true))).map {
+                if (it.id == default.id) it.copy(baseUrl = default.baseUrl) else it
+            },
+        )
+        assertEquals(1, Codec.sources(file(web("web", default.baseUrl, true), web("web-2", default.baseUrl, true))).size)
+        // Removed by hand: it stays removed.
+        assertEquals(emptyList<SourceConfig>(), Codec.sources(Codec.sources(emptyList())))
     }
 
     @Test

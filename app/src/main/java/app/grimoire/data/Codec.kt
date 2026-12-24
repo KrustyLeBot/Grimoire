@@ -11,8 +11,14 @@ import org.json.JSONObject
 object Codec {
     const val FORMAT_VERSION = 1
 
+    /**
+     * `defaults` in sources.json: the default sources the file already had. Without it, the file is
+     * older than [WebSearch.DEFAULT], which is added; with it, one removed by hand stays removed.
+     */
+    private const val DEFAULTS = 1
+
     /** sources.json holds the sources, web searches included (type "web"). */
-    fun sources(list: List<SourceConfig>): String = root().put(
+    fun sources(list: List<SourceConfig>): String = root().put("defaults", DEFAULTS).put(
         "sources",
         JSONArray(list.map { s ->
             JSONObject().put("id", s.id).put("type", s.type).put("name", s.name).put("baseUrl", s.baseUrl)
@@ -41,7 +47,8 @@ object Codec {
                 val id = newId(WebSearch.TYPE.id, taken).also { taken += it }
                 SourceConfig(id, WebSearch.TYPE.id, o.optString("name").ifBlank { WebSearch.TYPE.name }, o.getString("url"))
             }
-        return list + legacy
+        val all = list + legacy
+        return if (root.optInt("defaults") < DEFAULTS) WebSearch.withDefault(all) else all
     }
 
     /** "type", then "type-2", "type-3"… : the first id not [taken]. */

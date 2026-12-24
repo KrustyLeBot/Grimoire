@@ -269,35 +269,36 @@ def test_audiobook_import_page_player_and_audible(qapp, window, tmp_path):
     window.back()
 
 
-def test_search_shows_where_it_goes(window, monkeypatch):
-    """The sources and the web searches are under the field, not in the filters."""
+def test_web_searches_are_in_sight_and_sources_in_the_filters(qapp, window, monkeypatch):
     from PySide6.QtWidgets import QPushButton
     from grimoire_win.core import ops
-    from grimoire_win.core.model import SourceConfig
+    from grimoire_win.core.model import WEB_DEFAULT, SourceConfig
     tab = window.home.search
+    web = lambda: tab.web_row.itemAt(1).widget().findChildren(QPushButton) if tab.web_row.count() else []  # noqa: E731
 
-    def chips():
-        rows = [tab.scope_rows.itemAt(i).layout() for i in range(tab.scope_rows.count())]
-        return {r.itemAt(0).widget().text(): r.itemAt(1).widget().findChildren(QPushButton) for r in rows}
-    names = lambda: {k: [c.text() for c in v] for k, v in chips().items()}  # noqa: E731
-    only = next(s for s in window.app.data.readable)
-    assert names() == {"Mangas": [f"✓ {only.name}"]}
-    window.app.store.update(ops.save_source(SourceConfig("web", "web", "Site", "https://s/{q}")))
-    assert names() == {"Mangas": [f"✓ {only.name}"], "Sur le web": ["Site ↗"]}
+    def sources():
+        qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        boxes = [tab.panel_body.itemAt(i).widget() for i in range(tab.panel_body.count())]
+        title = next(i for i, x in enumerate(boxes) if isinstance(x, QLabel) and x.text() == "SOURCES")
+        return boxes[title + 1].findChildren(QPushButton)
+    only = window.app.data.readable[0]
+    assert [(c.text(), c.isChecked()) for c in sources()] == [(only.name, True)]
+    assert [c.text() for c in web()] == ["Z-Library ↗"]  # a fresh install has it
 
     opened, told = [], []
     monkeypatch.setattr(window, "open_in_browser", opened.append)
     window.app.notice.connect(told.append)
-    chips()["Sur le web"][0].click()
+    web()[0].click()
     assert not opened and told  # nothing typed yet
     tab.field.setText("le petit")
-    chips()["Sur le web"][0].click()
-    assert opened == ["https://s/le%20petit"]
+    web()[0].click()
+    assert opened == [WEB_DEFAULT.search_url("le petit")]
 
-    monkeypatch.setattr(tab.lister, "reset", lambda ids: asked.append(ids))
     asked = []
+    monkeypatch.setattr(tab.lister, "reset", asked.append)
     window.app.store.update(ops.save_source(SourceConfig("other", only.type, "Autre", "https://o")))
-    assert names()["Mangas"] == ["✓ Toutes", only.name, "Autre"]
-    chips()["Mangas"][2].click()
-    assert tab.source == "other" and asked == [["other"]]
-    assert names()["Mangas"] == ["Toutes", only.name, "✓ Autre"]
+    assert [(c.text(), c.isChecked()) for c in sources()] == [("Toutes", True), (only.name, False), ("Autre", False)]
+    sources()[2].click()
+    assert tab.source == "other" and asked == [["other"]] and "Autre" in tab.field.placeholderText()
+    window.app.store.update(ops.remove_source(WEB_DEFAULT.id))
+    assert not web()

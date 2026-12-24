@@ -19,6 +19,22 @@ object WebSearch {
         defaultBaseUrl = "https://",
     )
 
+    /** On a fresh install, next to the catalog's sources. */
+    val DEFAULT = SourceConfig("z-library", TYPE.id, "Z-Library", "https://fr.z-library.biz/s/{q}")
+
+    /**
+     * [DEFAULT] added to [sources] saved before it existed. The same site added by hand becomes the
+     * default one, in its place and still off if it was off; its duplicates go.
+     */
+    fun withDefault(sources: List<SourceConfig>): List<SourceConfig> {
+        val same = sources.filter { it.id == DEFAULT.id || (it.isWeb && address(it.baseUrl) == address(DEFAULT.baseUrl)) }
+        val first = same.firstOrNull() ?: return sources + DEFAULT
+        val kept = first.copy(id = DEFAULT.id, enabled = same.any { it.enabled })
+        return sources.mapNotNull { if (it === first) kept else it.takeIf { s -> same.none { d -> d === s } } }
+    }
+
+    private fun address(url: String) = url.trim().lowercase().substringAfter("://").trimEnd('/')
+
     fun valid(template: String) = template.startsWith("http") && PLACEHOLDER in template
 
     fun url(template: String, query: String): String =

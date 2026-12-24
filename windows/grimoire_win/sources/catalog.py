@@ -1,7 +1,7 @@
 """The built-in source types, and the Source objects of the configured sources."""
 from __future__ import annotations
 
-from ..core.model import WEB_TYPE, SourceConfig
+from ..core.model import WEB_DEFAULT, WEB_TYPE, SourceConfig
 from . import poseidon
 from .http import Http
 from .source import Source, SourceType
@@ -17,7 +17,7 @@ def type_of(type_id: str) -> SourceType | None:
 
 
 def default_sources() -> tuple[SourceConfig, ...]:
-    return tuple(SourceConfig(t.id, t.id, t.name, t.default_base_url) for t in TYPES if t.create)
+    return (*(SourceConfig(t.id, t.id, t.name, t.default_base_url) for t in TYPES if t.create), WEB_DEFAULT)
 
 
 class Sources:

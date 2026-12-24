@@ -42,7 +42,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -90,7 +89,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -507,7 +505,7 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
                         }
                     }
                 }
-                SearchScope(vm, text, online, onMissingText = { field.requestFocus() })
+                WebSearches(vm, text, online, onMissingText = { field.requestFocus() })
                 when {
                     enabled.isEmpty() && data.webSearches.isNotEmpty() -> Empty("Tape un titre, puis choisis le site où chercher.")
                     enabled.isEmpty() -> NoSource(vm)
@@ -529,28 +527,21 @@ private fun SearchTab(vm: MainViewModel, online: Boolean) {
 }
 
 /**
- * Where the search goes, always in sight under the field: the sources, whose results are shown
- * together in the grid, then the web searches, which each open the text in the browser.
+ * The web searches, always in sight under the field: each opens the text in the browser. They are
+ * apart from the sources (Filtres), whose results are shown together in the grid.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchScope(vm: MainViewModel, text: String, online: Boolean, onMissingText: () -> Unit) {
+private fun WebSearches(vm: MainViewModel, text: String, online: Boolean, onMissingText: () -> Unit) {
     val data by vm.data.collectAsState()
-    val enabled = data.readable
-    val focus = LocalFocusManager.current
-    fun pick(source: String?) {
-        focus.clearFocus()
-        vm.search(text, source)
-    }
-    // Side by side when both fit, one under the other on a phone.
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (enabled.isNotEmpty()) ScopeRow("Mangas") {
-            if (enabled.size > 1) ScopeChip("Toutes", vm.searchSource == null, online) { pick(null) }
-            enabled.forEach { s ->
-                ScopeChip(s.name, enabled.size == 1 || vm.searchSource == s.id, online) { pick(if (enabled.size == 1) null else s.id) }
-            }
-        }
-        if (data.webSearches.isNotEmpty()) ScopeRow("Sur le web") {
+    if (data.webSearches.isEmpty()) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Sur le web", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp),
+        )
+        // Wraps rather than scrolls: a site out of sight would not be found.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             data.webSearches.forEach { s ->
                 AssistChip(
                     onClick = {
@@ -569,35 +560,24 @@ private fun SearchScope(vm: MainViewModel, text: String, online: Boolean, onMiss
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ScopeRow(title: String, chips: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp),
-        )
-        // Wraps rather than scrolls: a site out of sight would not be found.
-        FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
-    }
-}
-
-@Composable
-private fun ScopeChip(name: String, on: Boolean, online: Boolean, onClick: () -> Unit) =
-    FilterChip(
-        on, onClick, { Text(name, maxLines = 1) }, enabled = online,
-        leadingIcon = if (on) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null,
-    )
-
-/** Recherche › Filtres: what the sites' search can filter on. Each change runs the search again. */
+/** Recherche › Filtres: the sources, then what the sites' search can filter on. Each change runs the search again. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Filters(vm: MainViewModel, text: String, online: Boolean) {
+    val data by vm.data.collectAsState()
+    val enabled = data.readable
     val f = vm.filters
     fun apply(next: SearchFilters) = vm.search(text, filters = next)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Filtres", style = MaterialTheme.typography.titleLarge, fontFamily = TitleFont, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (f.active) TextButton(onClick = { apply(SearchFilters()) }) { Text("Réinitialiser") }
+    }
+    if (enabled.isNotEmpty()) FilterSection("Sources") {
+        if (enabled.size > 1) FilterChip(vm.searchSource == null, { vm.search(text, null) }, { Text("Toutes") }, enabled = online)
+        enabled.forEach { s ->
+            val only = enabled.size == 1
+            FilterChip(only || vm.searchSource == s.id, { vm.search(text, if (only) null else s.id) }, { Text(s.name) }, enabled = online)
+        }
     }
     val spec: FilterSpec = vm.filtersInScope()
     if (spec.types.isEmpty() && spec.sorts.isEmpty() && spec.genres.isEmpty() && spec.statuses.isEmpty() && !spec.chapters) {

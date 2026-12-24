@@ -24,7 +24,7 @@ def test_reads_the_android_files(tmp_path):
     (tmp_path / "progress.json").write_text(json.dumps({"format_version": 1, "series": {
         "poseidon-scans:solo": {"read": {"1": 10}, "pages": {"2": 4}, "mode": "pages",
                                 "last": {"chapter": "2", "name": "Chapitre 2", "page": 4, "pages": 20, "at": 30}}}}))
-    (tmp_path / "sources.json").write_text(json.dumps({"format_version": 1, "sources": [
+    (tmp_path / "sources.json").write_text(json.dumps({"format_version": 1, "defaults": 1, "sources": [
         {"id": "poseidon-scans", "type": "poseidon-scans", "name": "Poseidon", "baseUrl": "https://p", "enabled": True,
          "options": {"show_premium": "true"}}], "web_searches": [{"name": "Site", "url": "https://s/{q}"}]}))
     s = store(tmp_path)
@@ -91,7 +91,7 @@ def test_web_search_url():
 
 
 def test_web_searches_are_sources():
-    text = json.dumps({"format_version": 1, "sources": [
+    text = json.dumps({"format_version": 1, "defaults": 1, "sources": [
         {"id": "web", "type": "web", "name": "A", "baseUrl": "https://a.org/{q}", "enabled": False}],
         "web_searches": [{"name": "A", "url": "https://a.org/{q}"}, {"name": "B", "url": "https://b.org/?s={q}"}]})
     sources = codec.decode_sources(text)
@@ -100,3 +100,19 @@ def test_web_searches_are_sources():
     assert codec.decode_sources(codec.encode_sources(sources)) == sources
     d = AppData(sources=sources)
     assert [x.id for x in d.web_searches] == ["web-2"] and d.readable == ()
+
+
+def test_default_web_search():
+    """Files older than the default web search get it once, merged with the same site added by hand."""
+    from dataclasses import replace
+    from grimoire_win.core.model import WEB_DEFAULT
+
+    def decode(*web):
+        return codec.decode_sources(json.dumps({"format_version": 1, "sources": [
+            {"id": i, "type": "web", "name": "Zlib", "baseUrl": url, "enabled": on} for i, url, on in web]}))
+    assert decode() == (WEB_DEFAULT,)
+    url = "https://FR.z-library.biz/s/{q}/"
+    assert decode(("web", url, False), ("web-2", "https://b.org/{q}", True)) == (
+        replace(WEB_DEFAULT, name="Zlib", base_url=url, enabled=False), SourceConfig("web-2", "web", "Zlib", "https://b.org/{q}"))
+    assert len(decode(("web", WEB_DEFAULT.base_url, True), ("web-2", WEB_DEFAULT.base_url, True))) == 1
+    assert codec.decode_sources(codec.encode_sources(())) == ()  # removed by hand: it stays removed

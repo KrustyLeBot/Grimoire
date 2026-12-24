@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
-from .model import WEB_TYPE, AudioChapter, AudioInfo, Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig
+from .model import WEB_DEFAULT, WEB_TYPE, AudioChapter, AudioInfo, Kind, LastRead, LibraryItem, SeriesProgress, SourceConfig
 
 FORMAT_VERSION = 1
+DEFAULTS = 1
+"""`defaults` in sources.json: the default sources the file already had. Without it, the file is older than
+WEB_DEFAULT, which is added; with it, one removed by hand stays removed."""
 
 
 class FormatError(ValueError):
@@ -29,6 +33,7 @@ def _dump(data: dict) -> str:
 def encode_sources(sources: tuple[SourceConfig, ...]) -> str:
     """Web searches included, as sources of type "web"."""
     return _dump({
+        "defaults": DEFAULTS,
         "sources": [{"id": s.id, "type": s.type, "name": s.name, "baseUrl": s.base_url, "enabled": s.enabled,
                      "options": dict(s.options)} for s in sources],
     })
@@ -58,7 +63,20 @@ def decode_sources(text: str) -> tuple[SourceConfig, ...]:
         sid = new_id(WEB_TYPE, taken)
         taken.add(sid)
         sources.append(SourceConfig(sid, WEB_TYPE, o.get("name") or "Recherche web", o["url"]))
-    return tuple(sources)
+    return with_default(tuple(sources)) if int(root.get("defaults") or 0) < DEFAULTS else tuple(sources)
+
+
+def with_default(sources: tuple[SourceConfig, ...]) -> tuple[SourceConfig, ...]:
+    """WEB_DEFAULT added to sources saved before it existed. The same site added by hand becomes the default
+    one, in its place and still off if it was off; its duplicates go."""
+    def address(url: str) -> str:
+        return url.strip().lower().split("://", 1)[-1].rstrip("/")
+    same = [s for s in sources
+            if s.id == WEB_DEFAULT.id or (s.is_web and address(s.base_url) == address(WEB_DEFAULT.base_url))]
+    if not same:
+        return (*sources, WEB_DEFAULT)
+    kept = replace(same[0], id=WEB_DEFAULT.id, enabled=any(s.enabled for s in same))
+    return tuple(kept if s is same[0] else s for s in sources if s is same[0] or s not in same)
 
 
 def encode_library(items: tuple[LibraryItem, ...]) -> str:

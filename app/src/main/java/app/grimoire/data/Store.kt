@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import app.grimoire.source.Catalog
 import app.grimoire.source.SourceConfig
+import app.grimoire.source.WebSearch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -134,8 +135,8 @@ class Store(private val context: Context) {
         privateDir.delete()
     }
 
-    /** A fresh install starts with the built-in catalog's sources, ready to browse. */
-    private fun defaultSources() = Catalog.types.filter { it.create != null }.map { SourceConfig(it.id, it.id, it.name, it.defaultBaseUrl) }
+    /** A fresh install starts with the built-in catalog's sources and a web search, ready to use. */
+    private fun defaultSources() = Catalog.types.filter { it.create != null }.map { SourceConfig(it.id, it.id, it.name, it.defaultBaseUrl) } + WebSearch.DEFAULT
 
     private companion object {
         const val SOURCES = "sources.json"
